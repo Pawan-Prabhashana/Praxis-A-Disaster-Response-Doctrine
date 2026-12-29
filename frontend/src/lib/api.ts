@@ -7,6 +7,7 @@
  */
 
 import { env } from "@/config/env";
+import { askForEditKey, storedEditKey } from "@/lib/editKey";
 
 export type ComponentStatus = "ok" | "error";
 
@@ -238,35 +239,40 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_TIMEOUT_MS = 20000;
+const DEFAULT_TIMEOUT_MS = 30_000;
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+/** Fetch with a timeout. A server that protects saving answers 401; ask for its key once. */
+async function send(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
-
+  const key = storedEditKey();
+  let response: Response;
   try {
-    const response = await fetch(`${env.apiBaseUrl}${path}`, {
+    response = await fetch(`${env.apiBaseUrl}${path}`, {
       ...init,
       signal: controller.signal,
-      headers: { Accept: "application/json", ...init?.headers },
+      headers: {
+        Accept: "application/json",
+        ...(key && init.method ? { "X-Praxis-Key": key } : {}),
+        ...init.headers,
+      },
     });
-
-    if (!response.ok) {
-      throw new ApiError(`Request to ${path} failed`, response.status);
-    }
-
-    return (await response.json()) as T;
   } catch (error) {
-    if (error instanceof ApiError) throw error;
-    const message = error instanceof Error ? error.message : "Network request failed";
-    // status 0 == the request never reached the server (offline/timeout).
-    throw new ApiError(message, 0);
+    // status 0: the request never reached the server (offline or timed out).
+    throw new ApiError(error instanceof Error ? error.message : "Network request failed", 0);
   } finally {
     clearTimeout(timeout);
   }
+  if (response.status === 401 && retry && askForEditKey()) return send(path, init, false);
+  if (!response.ok) throw new ApiError(`Request to ${path} failed`, response.status);
+  return response;
 }
 
-// --- Playbooks (Phase 4) ----------------------------------------------------
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await (await send(path, init)).json()) as T;
+}
+
+// --- Playbooks ----------------------------------------------------
 export type Provenance = "real" | "modelled" | "synthetic" | "assumption";
 export type AllocationStrategy = "proportional_to_need" | "even";
 
@@ -522,7 +528,7 @@ export interface RiskDistrictProps {
   name_ta: string | null;
 }
 
-// --- Stress test / uncertainty (Phase 5) ------------------------------------
+// --- Stress test / uncertainty ------------------------------------
 export type ParamClass = "real_uncertainty" | "assumption" | "synthetic_derived";
 export type DistKind = "triangular" | "uniform" | "constant";
 
@@ -595,7 +601,7 @@ export interface StressTestRequest {
   seed?: number | null;
 }
 
-// --- Operational brief (Phase 6 — Act) --------------------------------------
+// --- Operational brief --------------------------------------
 export interface BriefScenarioFacts {
   slug: string;
   name: string;
@@ -737,7 +743,7 @@ export interface BriefRequest {
   stress_run_id?: number | null;
 }
 
-// --- After-action / Learn (Phase 7) -----------------------------------------
+// --- After-action / Learn -----------------------------------------
 export type LessonSeverity = "info" | "warn" | "crit";
 
 export interface DistrictOutcome {
@@ -868,11 +874,7 @@ function jsonInit(method: string, body: unknown): RequestInit {
 }
 
 async function requestVoid(path: string, init?: RequestInit): Promise<void> {
-  const response = await fetch(`${env.apiBaseUrl}${path}`, {
-    ...init,
-    headers: { Accept: "application/json", ...init?.headers },
-  });
-  if (!response.ok) throw new ApiError(`Request to ${path} failed`, response.status);
+  await send(path, init);
 }
 
 function scenarioPath(slug: string, suffix = ""): string {

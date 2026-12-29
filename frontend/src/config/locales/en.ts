@@ -78,7 +78,11 @@ const en = {
     stale: "Cached data",
     tilesNote: "Map tiles may not load while offline.",
   },
-  common: { close: "Close", retry: "Retry" },
+  common: {
+    close: "Close",
+    retry: "Retry",
+    editKeyPrompt: "This server needs an edit key to save changes. Enter the key:",
+  },
   sense: {
     noScenario: "Select a scenario from the top bar to load the operational picture.",
     loadError: "Could not load the scenario. Check that the API is running.",
