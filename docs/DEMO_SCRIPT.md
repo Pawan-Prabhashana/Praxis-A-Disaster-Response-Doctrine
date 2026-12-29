@@ -9,6 +9,9 @@ number on screen is real or explicitly flagged.
 just db-up && just migrate && just data-load   # real public data (needs network)
 just demo-seed                                 # showcase playbooks + fixed-seed stress runs
 just dev                                       # api + web
+# Optional — also build the second real scenario (2016 Kelani) for the switch beat:
+#   just data-load scenario=2016-may-kelani-floods
+# (The 2016 flood extent needs a one-time file-drop — see docs/SCENARIOS.md.)
 ```
 
 Open **http://localhost:5173**. Select the scenario **2017 South-West Monsoon
@@ -40,6 +43,24 @@ Point at the **SAMPLE** badges on Landslide susceptibility and Road closures.
 Open **Data provenance** to show the sources. *(Optional: switch language to
 සිංහල / தமிழ் in the top bar — the whole interface, including honesty labels,
 translates; district names stay English.)*
+
+Now the **live** beat — point at the **LIVE** current-conditions card in the right
+panel:
+
+> "Everything else here is a 2017 replay, and we're honest about that. But this
+> card is genuinely live: current weather and a short rainfall/river outlook for
+> the region, fetched right now from Open-Meteo, with the timestamp and source
+> shown. It's clearly labelled as *regional context* — not the historical event,
+> not an official alert. Pull the network and it flips to a **stale/offline** flag
+> showing the last reading — it never fakes a live number."
+
+*(Optional — multi-scenario:* if you loaded 2016, switch the scenario in the top
+bar to **May 2016 Kelani** and note the map, districts, incidents, and live panel
+all re-centre on a **different river basin**.)*
+
+> "And this isn't one hardwired event. Ingestion is driven by a scenario registry —
+> here's a second real flood, the 2016 Kelani floods, a different basin entirely,
+> with its own real DesInventar outcomes. Adding a third is one registry entry."
 
 ## 2 — Decide: build, compare, and the robustness reversal (2 min)
 
@@ -73,11 +94,13 @@ Go to **Act**. Pick **Wide coverage** → **Generate brief**.
 
 The trust line (this is the point judges probe):
 
-> "The narrative can be AI-structured, but **the AI never invents a number.**
-> Every figure is computed by Praxis, and a numeric guard validates every number
-> in the generated text against the source facts — a hallucinated figure is
-> rejected and replaced by the deterministic template. With no API key it's
-> fully template-generated. Then it exports to HTML and a real PDF."
+> "The narrative can be AI-structured, but **every figure is drawn from Praxis's
+> computed values.** A numeric guard checks every number in the generated text
+> against the source facts; any number that isn't in the facts is rejected and
+> that section falls back to the deterministic template. (Honestly, it's a
+> value-membership check — it guarantees no invented *number*, not full
+> fact-checking of prose.) With no API key it's fully template-generated. Then it
+> exports to HTML and a real PDF."
 
 Click **Download PDF**.
 
@@ -111,5 +134,6 @@ Land it:
 
 > "Praxis is a disaster-response command platform for Sri Lanka that turns real
 > public data into deliberate action — with transparent scoring, honest
-> uncertainty, an AI brief that can't fabricate numbers, and an after-action
+> uncertainty, an AI brief whose every number is drawn from computed facts, and an
+> after-action
 > review that already found a real, actionable blind spot in flood-only planning."

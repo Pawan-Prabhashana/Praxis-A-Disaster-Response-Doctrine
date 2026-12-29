@@ -10,11 +10,15 @@ because it is used under stress.
 
 The full **Sense → Decide → Act → Learn** loop works end to end on **real public
 data** — with transparent deterministic scoring, a seeded Monte Carlo stress-test
-that surfaces a *robustness reversal*, an AI operational brief that **cannot
-fabricate a number**, and an after-action review that already found a real,
-actionable blind spot in flood-only planning. The interface is available in
-**English, Sinhala, and Tamil**, works **offline** as an installable app, and
-ships with a production Docker stack.
+that surfaces a *robustness reversal*, an AI operational brief whose **every figure
+is drawn from Praxis's computed values** (a numeric guard blocks any number absent
+from the source), and an after-action review that already found a real, actionable
+blind spot in flood-only planning. It is genuinely **multi-scenario** (two real
+historical floods in different basins — 2017 Kalu Ganga and 2016 Kelani Ganga —
+built from a parameterised scenario registry) and **partly live** (a
+current-conditions panel fetches real-time regional weather). The interface is
+available in **English, Sinhala, and Tamil**, works **offline** as an installable
+app, and ships with a production Docker stack.
 
 > **The signature insight (real seed data).** Praxis's flood-exposure model ranks
 > **Colombo** the #1 at-risk district — yet Colombo recorded **zero deaths** in the
@@ -28,9 +32,11 @@ ships with a production Docker stack.
 - **Honesty by construction.** Every number is tagged **real / sample /
   assumption** in the UI, and those flags survive through scoring, the brief, and
   the after-action. `just data-report` prints the full real-vs-synthetic ledger.
-- **No fabricated figures.** The AI brief and lessons narrate a typed facts object
-  and are checked by a **numeric-consistency guard**; any unverifiable number is
-  replaced by a deterministic template. Everything works with **no LLM key**.
+- **No unverifiable figures.** The AI brief and lessons narrate a typed facts
+  object and are checked by a **numeric-consistency guard**: any number absent from
+  the computed facts is replaced by a deterministic template. (Honest scope: it is a
+  value-membership check, not full anti-fabrication — see
+  [`docs/BRIEF.md`](docs/BRIEF.md).) Everything works with **no LLM key**.
 - **Honest uncertainty.** The stress-test models **epistemic** (parameter)
   uncertainty for a historical event — never a fake forecast ensemble — and says so.
 - **Honest localization & offline.** UI chrome + all honesty labels are translated
@@ -54,8 +60,9 @@ Praxis is organised around four stages that form a closed doctrine loop:
    assets, roads).   strategies.                          back into Sense.
 ```
 
-- **Sense** — a live operational dashboard: incidents, shelters, assets, road
-  closures, and a map-backed situational picture.
+- **Sense** — a map-backed situational picture: incidents, shelters, assets, road
+  closures, plus a **live** current-conditions panel (current weather + short
+  outlook for the scenario region, fetched now from Open-Meteo).
 - **Decide** — *Playbook Studio*, the flagship: design response strategies,
   compare them side by side, and stress-test each under uncertainty.
 - **Act** — export a clear, ready-to-execute operational brief.
@@ -120,7 +127,8 @@ when the API and database are both up it reads **API Online**.
 | `just db-up`       | Start Postgres/PostGIS and wait until healthy       |
 | `just db-down`     | Stop the database (data preserved)                  |
 | `just migrate`     | Apply Alembic migrations                            |
-| `just data-load`   | Ingest public data and seed the 2017 Kalu Ganga scenario |
+| `just data-load`   | Ingest public data and seed one scenario (default: 2017 Kalu Ganga; pass `scenario=<slug>`) |
+| `just data-load-all` | Ingest **every** registered scenario (2017 + 2016)  |
 | `just data-report` | Row counts per table with source + real/synthetic   |
 | `just api`         | Run the FastAPI backend (reload)                    |
 | `just web`         | Run the Vite dev server                             |
@@ -143,8 +151,15 @@ The `/sense` route turns the seeded data into a command-center dashboard:
   candidate shelters (clustered), historical incidents, and river gauges.
 - **Left panel** — layer legend with real-vs-sample swatches, live feature
   counts, admin level switch, and a data-provenance popover.
-- **Right panel** — details for the selected feature; clicking a river gauge
-  shows the **GloFAS ensemble discharge** chart (median line + p25–p75 band).
+- **Right panel** — by default a **LIVE current-conditions** card (current
+  weather + a short rainfall/GloFAS discharge outlook for the scenario **region**,
+  fetched now from Open-Meteo, with a fetched-at timestamp and source). It is
+  explicitly labelled regional context — *not* the historical event and *not* an
+  official alert — and degrades to the last-known reading with a **stale/offline**
+  flag rather than fabricating a value. Selecting a feature swaps the card for that
+  feature's details; clicking a river gauge shows the **GloFAS river-discharge**
+  chart (median line + p25–p75 band; for the historical events this is
+  deterministic reanalysis, so the band collapses).
 - **KPI strip** — districts, affected population, historical incidents,
   candidate shelters + capacity, and road km (with closed km marked sample).
 
@@ -206,7 +221,7 @@ two playbooks:
 
 | Playbook | Priority regions | Shelters | Teams / boats |
 | -------- | ---------------- | -------: | ------------- |
-| **Wide coverage** | Colombo, Kalutara, Gampaha, Ratnapura, Galle | ~320 | 260 / 0 |
+| **Wide coverage** | Colombo, Kalutara, Matara, Galle, Ratnapura | ~320 | 260 / 0 |
 | **Focused & resourced** | Colombo, Kalutara | ~320 | 260 / 0 |
 
 Stress-test each (default config, any fixed seed) and open **Compare**. *Wide
@@ -229,9 +244,10 @@ assumptions/provenance — ready to hand to field teams.
   Phase-4 scorecard and Phase-5 stress result, assembled into a typed facts object
   that is the *only* thing the model may state as fact. After generation a
   **numeric-consistency guard** checks every number in the prose against those
-  facts; any section with an unverifiable number is silently replaced by the
-  deterministic template. **A hallucinated figure cannot ship.** (Judge-defense and
-  full trust model: [`docs/BRIEF.md`](docs/BRIEF.md).)
+  facts; any section containing a number absent from them is replaced by the
+  deterministic template. **A number that isn't in the source facts cannot ship**
+  (the guard is value-membership, not context-binding — its honest scope and
+  limitations are in [`docs/BRIEF.md`](docs/BRIEF.md)).
 - **Works with no AI.** With `PRAXIS_LLM_ENABLED=false` or no key, the brief is
   produced entirely from the deterministic template — the app, tests, and exports
   all work offline with zero errors. A quiet indicator shows whether narration was
@@ -255,28 +271,31 @@ Open http://localhost:5173/act with `just dev` running, pick a playbook, and
 
 ## After-action review — the Learn stage (Phase 7)
 
-`/learn` closes the loop: it compares a strategy's **predicted** performance
-against the **actual recorded impact** of the real historical event.
+`/learn` closes the loop: it compares the chosen strategy **and** Praxis's at-risk
+model against the **actual recorded impact** of the real historical event.
 
 - **Predicted vs. recorded — honestly framed.** The recorded side is real
   DesInventar 2017 impact (deaths, people affected, houses destroyed) — the
   historical response baseline, **not** the outcome of executing the plan. Praxis
   was not running in 2017; the review says so everywhere.
-- **Composite impact + alignment.** Districts are ranked by a documented composite
-  (normalised deaths 0.5 / houses 0.3 / affected 0.2, raw components shown), and
-  the predicted at-risk ranking is compared to the recorded impact ranking via a
-  **Spearman correlation** and top-3 overlap, in plain language.
-- **Blind spots & lessons.** High-impact districts the strategy under-prioritised
-  or missed, plus structured lessons — every number traceable to real data.
-  Recorded-impact map (choropleth), a predicted-vs-recorded rank scatter, and a
-  "for next time" takeaway.
+- **Per-strategy verdict (the headline).** What share of the recorded impact *this*
+  playbook's priority set actually covered, and which high-impact districts it
+  missed — this genuinely differs per playbook (Wide coverage 100% / Focused 28%).
+- **Model validation (scenario-level).** Separately, and clearly labelled as *not*
+  a per-strategy score, Praxis's at-risk model is compared to recorded impact via a
+  **Spearman correlation** + top-3 overlap. This depends only on the scenario, so it
+  is identical for every playbook — it validates the model, not the strategy.
+- **Blind spots & lessons.** High-impact districts this playbook missed, plus
+  structured lessons — every number traceable to real data. Recorded-impact map
+  (choropleth), a rank scatter, and a "for next time" takeaway.
 - **No fabricated outcomes.** Districts with no recorded data say "no recorded
   data." Lessons work with no LLM key (template); the optional narrated assessment
   passes the same numeric guard as the brief.
 
-**The loop-closing insight (real seed data).** On the 2017 event the predicted and
-recorded rankings are **inverted** (Spearman ≈ −0.5): Praxis ranks **Colombo** most
-at-risk (largest flood-∩-population), yet Colombo recorded **0 deaths** in 2017,
+**The loop-closing insight (real seed data).** On the 2017 event Praxis's at-risk
+**model** ranking and recorded impact are **inverted** (Spearman ≈ −0.5): the model
+ranks **Colombo** most at-risk (largest flood-∩-population), yet Colombo recorded
+**0 deaths** in 2017,
 while **Ratnapura** — ranked *last* at-risk — recorded the **most deaths (84)** as a
 landslide-prone hill district. Lesson: weight recorded-impact history and landslide
 susceptibility, not flood-inundation exposure alone.
@@ -310,6 +329,7 @@ model: [`docs/AFTER_ACTION.md`](docs/AFTER_ACTION.md).
 | --- | -------------- |
 | [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System shape, stack rationale, and every pipeline. |
 | [`DATA_SOURCES.md`](docs/DATA_SOURCES.md) | The real public sources and the real-vs-synthetic ledger. |
+| [`SCENARIOS.md`](docs/SCENARIOS.md) | The multi-scenario registry, the 2016 + 2017 scenarios, adding a third, and the Ditwah/live-event seam. |
 | [`SCORING.md`](docs/SCORING.md) | The deterministic scorecard — formulas, inputs, flags. |
 | [`UNCERTAINTY.md`](docs/UNCERTAINTY.md) | The stress-test engine and epistemic-uncertainty framing. |
 | [`BRIEF.md`](docs/BRIEF.md) | The operational brief's facts→guard→render trust model. |
