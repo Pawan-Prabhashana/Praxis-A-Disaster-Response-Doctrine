@@ -1,7 +1,7 @@
 [project]
 name = "praxis-backend"
-version = "0.1.0"
-description = "Praxis — Disaster Response Doctrine & Command Platform (API)"
+version = "1.0.0"
+description = "Praxis API: flood and landslide risk, response planning and after-action review"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = { text = "MIT" }

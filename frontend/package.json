@@ -1,9 +1,9 @@
 {
   "name": "praxis-frontend",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
-  "description": "Praxis — Disaster Response Doctrine & Command Platform (web client)",
+  "description": "Praxis web client",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
