@@ -37,6 +37,8 @@ coverage/
 # --- Geospatial / ETL cache (do not commit downloaded geodata) --------------
 backend/data/raw/
 backend/data/cache/
+# Operator-dropped source files (flood extents, DEM, NASA susceptibility, NBRO).
+backend/data/manual/
 
 # --- OS / editor ------------------------------------------------------------
 .DS_Store

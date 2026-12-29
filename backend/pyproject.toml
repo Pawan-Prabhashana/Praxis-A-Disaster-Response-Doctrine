@@ -37,6 +37,9 @@ etl = [
     "typer>=0.15,<0.16",
     "tenacity>=9.0,<10",
     "psycopg[binary]>=3.2,<4",
+    # Raster zonal statistics for district static features (Copernicus DEM GLO-90,
+    # NASA landslide susceptibility). numpy is a transitive dep of geopandas.
+    "rasterio>=1.3,<2",
 ]
 dev = [
     "pytest>=8.3,<9",

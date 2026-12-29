@@ -74,13 +74,28 @@ dev:
 
 # --- Data -------------------------------------------------------------------
 
-# Full seed-scenario pipeline: admin, flood extent, OSM, discharge, weather, incidents.
-data-load *args:
-    cd {{backend}} && uv run python -m app.cli seed-scenario {{args}}
+# Full data load for ONE scenario (default: 2017). Pass another with
+# `just data-load scenario=2016-may-kelani-floods`.
+data-load scenario="":
+    cd {{backend}} && uv run python -m app.cli seed-scenario {{ if scenario != "" { "--scenario " + scenario } else { "" } }}
+
+# Full data load for EVERY registered scenario (2017 + 2016).
+data-load-all:
+    cd {{backend}} && uv run python -m app.cli seed-all
 
 # Honesty dashboard: row counts per table with source and real/synthetic status.
 data-report:
     cd {{backend}} && uv run python -m app.cli data-report
+
+# Build the NATIONAL training-data foundation (impact_record, district weather,
+# static features, real landslide). Resumable + quota-aware; re-run to continue
+# a weather download that hit the daily cap. Needs admin loaded (`just data-load`).
+data-national:
+    cd {{backend}} && uv run python -m app.cli data-national
+
+# Report the national dataset: coverage, missingness, base rates, crosswalk rate.
+dataset-report:
+    cd {{backend}} && uv run python -m app.cli dataset-report
 
 # Reproducible demo: (re)create the two showcase playbooks + fixed-seed stress
 # runs so the robustness reversal and inverted-alignment insight always appear.

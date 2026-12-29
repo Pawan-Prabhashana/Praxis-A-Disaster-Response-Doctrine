@@ -11,7 +11,10 @@ from app.models.admin_region import AdminRegion
 from app.models.after_action import AfterAction
 from app.models.brief import Brief
 from app.models.data_source import DataSource
+from app.models.district_daily_weather import DistrictDailyWeather
+from app.models.district_static_features import DistrictStaticFeatures
 from app.models.hazard_layer import HazardLayer
+from app.models.impact_record import ImpactRecord
 from app.models.incident import Incident
 from app.models.playbook import Playbook
 from app.models.river import DischargeForecast, RiverPoint
@@ -28,7 +31,10 @@ __all__ = [
     "Brief",
     "DataSource",
     "DischargeForecast",
+    "DistrictDailyWeather",
+    "DistrictStaticFeatures",
     "HazardLayer",
+    "ImpactRecord",
     "Incident",
     "Playbook",
     "RiverPoint",

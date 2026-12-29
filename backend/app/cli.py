@@ -23,10 +23,13 @@ from app.ingest import (
     flood,
     gdacs,
     hazard_flood,
+    impact,
     landslide,
+    national_weather,
     osm,
     report,
     seed,
+    static_features,
     weather,
 )
 from app.ingest.scenario import ensure_scenario
@@ -49,18 +52,24 @@ def cmd_admin(force: bool = typer.Option(False, help="Re-download source files."
     _emit("admin", admin.run_admin(force=force))
 
 
+_ScenarioOpt = typer.Option(None, "--scenario", "-s", help="Scenario slug (default: 2017).")
+
+
 @ingest_app.command("scenario")
-def cmd_scenario() -> None:
-    """Create/refresh the seed scenario (requires admin regions loaded)."""
+def cmd_scenario(scenario: str | None = _ScenarioOpt) -> None:
+    """Create/refresh a scenario (requires admin regions loaded)."""
     with sync_session() as session:
-        scenario = ensure_scenario(session)
-    _emit("scenario", {"scenario": 1, "slug_len": len(scenario.slug)})
+        row = ensure_scenario(session, scenario)
+    _emit("scenario", {"scenario": 1, "slug": row.slug})
 
 
 @ingest_app.command("hazard-flood")
-def cmd_hazard_flood(force: bool = typer.Option(False, help="Re-download source files.")) -> None:
-    """Ingest the 2017 flood extent as a hazard layer."""
-    _emit("hazard-flood", hazard_flood.run_hazard_flood(force=force))
+def cmd_hazard_flood(
+    scenario: str | None = _ScenarioOpt,
+    force: bool = typer.Option(False, help="Re-download source files."),
+) -> None:
+    """Ingest a scenario's flood extent as a hazard layer."""
+    _emit("hazard-flood", hazard_flood.run_hazard_flood(scenario, force=force))
 
 
 @ingest_app.command("osm")
@@ -70,21 +79,24 @@ def cmd_osm(force: bool = typer.Option(False, help="Bypass the Overpass cache.")
 
 
 @ingest_app.command("flood")
-def cmd_flood() -> None:
-    """Ingest GloFAS ensemble river discharge for the event window."""
-    _emit("flood", flood.run_discharge())
+def cmd_flood(scenario: str | None = _ScenarioOpt) -> None:
+    """Ingest GloFAS reanalysis river discharge for the event window."""
+    _emit("flood", flood.run_discharge(scenario))
 
 
 @ingest_app.command("weather")
-def cmd_weather() -> None:
+def cmd_weather(scenario: str | None = _ScenarioOpt) -> None:
     """Ingest daily weather for the event window."""
-    _emit("weather", weather.run_weather())
+    _emit("weather", weather.run_weather(scenario))
 
 
 @ingest_app.command("desinventar")
-def cmd_desinventar(force: bool = typer.Option(False, help="Re-download the export.")) -> None:
+def cmd_desinventar(
+    scenario: str | None = _ScenarioOpt,
+    force: bool = typer.Option(False, help="Re-download the export."),
+) -> None:
     """Ingest historical flood/landslide incidents (DesInventar)."""
-    _emit("desinventar", desinventar.run_desinventar(force=force))
+    _emit("desinventar", desinventar.run_desinventar(scenario, force=force))
 
 
 @ingest_app.command("landslide")
@@ -99,17 +111,93 @@ def cmd_gdacs() -> None:
     _emit("gdacs", gdacs.run_gdacs())
 
 
+@ingest_app.command("impact")
+def cmd_impact(force: bool = typer.Option(False, help="Re-download the export.")) -> None:
+    """Load the NATIONAL DesInventar hydromet record into impact_record."""
+    _emit("impact (national)", impact.run_impact(force=force))
+
+
+@ingest_app.command("national-weather")
+def cmd_national_weather(
+    force: bool = typer.Option(False, help="Bypass the per-point cache."),
+) -> None:
+    """Load ERA5-Land area-weighted daily precipitation per district (resumable)."""
+    _emit("national-weather", national_weather.run_national_weather(force=force))
+
+
+@ingest_app.command("static-features")
+def cmd_static_features() -> None:
+    """Compute per-district static terrain/exposure features (DEM + NASA + COD)."""
+    _emit("static-features", static_features.run_static_features())
+
+
 @ingest_app.command("closures")
-def cmd_closures() -> None:
+def cmd_closures(scenario: str | None = _ScenarioOpt) -> None:
     """Derive scenario road closures from the flood extent (flagged synthetic)."""
-    _emit("closures", closures.run_closures())
+    _emit("closures", closures.run_closures(scenario))
 
 
 @app.command("seed-scenario")
-def cmd_seed(force: bool = typer.Option(False, help="Re-download source files.")) -> None:
-    """Run the full seed-scenario data load end to end."""
-    result = seed.seed_scenario(force=force)
-    _emit("seed-scenario complete", result)
+def cmd_seed(
+    scenario: str | None = _ScenarioOpt,
+    force: bool = typer.Option(False, help="Re-download source files."),
+) -> None:
+    """Run the full data load for ONE scenario, end to end."""
+    _emit("seed-scenario complete", seed.seed_scenario(scenario, force=force))
+
+
+@app.command("seed-all")
+def cmd_seed_all(force: bool = typer.Option(False, help="Re-download source files.")) -> None:
+    """Run the full data load for EVERY registered scenario."""
+    _emit("seed-all complete", seed.seed_all(force=force))
+
+
+@app.command("data-national")
+def cmd_data_national(force: bool = typer.Option(False, help="Re-download sources.")) -> None:
+    """Build the national training-data foundation end to end (resumable).
+
+    Requires admin regions loaded. Loads: national impact_record, ERA5-Land
+    district daily weather (resumable/quota-aware), static features (needs the
+    DEM + NASA susceptibility drop-ins), and the real landslide layer. Any
+    sub-task whose source is missing fails loudly with manual instructions; the
+    others still run.
+    """
+    results: dict[str, object] = {}
+    _emit("admin", admin.run_admin(force=force))
+    results.update(impact.run_impact(force=force))
+    results.update(national_weather.run_national_weather(force=force))
+    for name, fn in (("static-features", static_features.run_static_features),
+                     ("landslide", landslide.run_landslide)):  # fmt: skip
+        try:
+            results.update(fn())
+        except (static_features.StaticRasterUnavailableError,
+                landslide.LandslideSusceptibilityUnavailableError) as exc:  # fmt: skip
+            console.print(f"[yellow]⚠ {name} skipped[/]: {exc}")
+            results[f"{name}_status"] = "PENDING_FILE_DROP"
+    _emit("data-national", results)
+
+
+@app.command("dataset-report")
+def cmd_dataset_report() -> None:
+    """Print the national dataset report (coverage, missingness, base rates)."""
+    from app.ingest.dataset_report import build_dataset_report
+
+    r = build_dataset_report()
+    console.print(f"[bold]impact_record[/]: {r.impact_rows:,} rows "
+                  f"({r.impact_date_min} → {r.impact_date_max})")  # fmt: skip
+    console.print(f"  crosswalk matched: {r.crosswalk_matched:,} "
+                  f"([green]{r.crosswalk_match_rate}%[/])")  # fmt: skip
+    console.print(f"  by event_type: {r.by_event_type}")
+    console.print(f"  by reporting era: {r.by_era}")
+    miss = ", ".join(f"{k} {v}%" for k, v in r.missingness.items())
+    console.print(f"  missingness (NULL share): {miss}")
+    if r.by_district:
+        top = ", ".join(f"{p}={n}/{d}d" for p, n, d in r.by_district[:5])
+        console.print(f"  top districts (records/deaths): {top}")
+    console.print(f"[bold]district_daily_weather[/]: {r.weather_rows:,} rows "
+                  f"({r.weather_date_min} → {r.weather_date_max}); "
+                  f"{r.weather_districts} districts")  # fmt: skip
+    console.print(f"[bold]district_static_features[/]: {r.static_rows} rows")
 
 
 @app.command("demo-seed")
