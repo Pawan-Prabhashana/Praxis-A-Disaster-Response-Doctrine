@@ -12,6 +12,7 @@ from app.etl.openmeteo import (
     FLOOD_API,
     fetch_discharge,
     fetch_weather,
+    parse_current,
     parse_flood,
     parse_weather,
 )
@@ -85,6 +86,47 @@ def test_parse_weather_daily_variables() -> None:
     assert days[0].precipitation_mm == 12.4
     assert days[1].temperature_c == 24.8
     assert days[1].wind_speed_ms == 7.5
+
+
+_CURRENT = {
+    "current": {
+        "time": "2026-09-20T10:00",
+        "temperature_2m": 27.3,
+        "precipitation": 1.2,
+        "wind_speed_10m": 3.1,
+    },
+    "daily": {
+        "time": ["2026-09-20", "2026-09-21"],
+        "precipitation_sum": [5.0, 18.4],
+    },
+}
+
+
+def test_parse_current_reads_live_block_and_outlook() -> None:
+    cur = parse_current(_CURRENT)
+    assert cur.observed_at == "2026-09-20T10:00"
+    assert cur.temperature_c == 27.3
+    assert cur.precipitation_mm == 1.2
+    assert cur.wind_speed_ms == 3.1
+    assert len(cur.forecast) == 2
+    assert cur.forecast[1].valid_date == date(2026, 9, 21)
+    assert cur.forecast[1].precipitation_mm == 18.4
+
+
+def test_parse_current_rejects_payload_without_current() -> None:
+    try:
+        parse_current({"daily": {"time": []}})
+    except ValueError as exc:
+        assert "current" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def test_parse_current_tolerates_missing_fields() -> None:
+    cur = parse_current({"current": {"time": "2026-09-20T10:00"}})
+    assert cur.temperature_c is None
+    assert cur.precipitation_mm is None
+    assert cur.forecast == []
 
 
 @respx.mock

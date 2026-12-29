@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.geojson import feature_collection
 from app.db.session import get_session
+from app.schemas.conditions import CurrentConditions
 from app.schemas.discharge import DischargeDay, DischargeResponse, RiverPointDischarge
 from app.schemas.scenario import (
     BBox,
@@ -17,6 +18,10 @@ from app.schemas.scenario import (
     ScenarioDetail,
     ScenarioListItem,
     SourceInfo,
+)
+from app.services.conditions.live import (
+    ConditionsUnavailableError,
+    get_current_conditions,
 )
 
 router = APIRouter(prefix="/scenarios", tags=["scenarios"])
@@ -367,3 +372,20 @@ async def discharge(
         )
 
     return DischargeResponse(scenario_slug=scenario.slug, points=list(points.values()))
+
+
+@router.get(
+    "/{slug}/current-conditions",
+    response_model=CurrentConditions,
+    summary="Live regional conditions",
+)
+async def current_conditions(scenario: ScenarioDep) -> CurrentConditions:
+    """Live current weather + short rainfall/discharge outlook for the scenario's
+    region, fetched now from Open-Meteo. This is NOT the historical event and NOT
+    an official disaster alert — see the payload's ``disclaimer``. Cached briefly;
+    degrades to the last-known reading (``stale=true``) if a live fetch fails, and
+    503s only when nothing can be served rather than fabricating data."""
+    try:
+        return await get_current_conditions(scenario.slug)
+    except ConditionsUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc

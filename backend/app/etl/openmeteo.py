@@ -54,6 +54,22 @@ class WeatherDay:
     wind_speed_ms: float | None
 
 
+@dataclass(frozen=True)
+class CurrentWeather:
+    """A live current-conditions reading plus a short rainfall outlook.
+
+    ``observed_at`` is the timestamp Open-Meteo reports for the current values
+    (ISO 8601, in the location's timezone). Used by the live conditions panel —
+    NOT stored; the honesty model marks this LIVE, never historical.
+    """
+
+    observed_at: str | None
+    temperature_c: float | None
+    precipitation_mm: float | None
+    wind_speed_ms: float | None
+    forecast: list[WeatherDay]
+
+
 def _floats(daily: dict, key: str, n: int) -> list[float | None]:
     values = daily.get(key)
     if not isinstance(values, list):
@@ -112,6 +128,45 @@ def parse_weather(payload: dict) -> list[WeatherDay]:
         )
         for i, t in enumerate(times)
     ]
+
+
+def parse_current(payload: dict) -> CurrentWeather:
+    """Parse an Open-Meteo forecast payload's ``current`` block + daily rainfall.
+
+    Missing fields become ``None`` — never fabricated. The daily block, when
+    present, becomes a short precipitation-only outlook.
+    """
+    current = payload.get("current")
+    if not isinstance(current, dict):
+        raise ValueError("Open-Meteo current payload missing 'current'")
+
+    def _num(key: str) -> float | None:
+        v = current.get(key)
+        return float(v) if isinstance(v, int | float) else None
+
+    forecast: list[WeatherDay] = []
+    daily = payload.get("daily")
+    if isinstance(daily, dict) and isinstance(daily.get("time"), list):
+        times = daily["time"]
+        precip = _floats(daily, "precipitation_sum", len(times))
+        forecast = [
+            WeatherDay(
+                valid_date=date.fromisoformat(t),
+                precipitation_mm=precip[i],
+                temperature_c=None,
+                wind_speed_ms=None,
+            )
+            for i, t in enumerate(times)
+        ]
+
+    observed_at = current.get("time")
+    return CurrentWeather(
+        observed_at=observed_at if isinstance(observed_at, str) else None,
+        temperature_c=_num("temperature_2m"),
+        precipitation_mm=_num("precipitation"),
+        wind_speed_ms=_num("wind_speed_10m"),
+        forecast=forecast,
+    )
 
 
 def fetch_discharge(
