@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     # --- Identity -----------------------------------------------------------
     app_name: str = "Praxis"
-    app_version: str = "0.1.0"
+    app_version: str = "1.0.0"
     environment: str = "development"
 
     # --- API surface --------------------------------------------------------
@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     # (host port 5433 — see docker-compose.yml / .env.example).
     database_url: str = "postgresql+asyncpg://praxis:praxis@localhost:5433/praxis"
 
+    # --- Access --------------------------------------------------------------
+    # When set, saving, changing or deleting anything needs this value in the
+    # X-Praxis-Key header. Reading, previewing and searching stay open.
+    edit_key: str | None = None
+
     # --- LLM (optional brief narration) --------------------------------------
     # Off by default: every brief renders in full from the deterministic template.
     # "anthropic" speaks the Messages API; "openai" speaks the chat-completions API
@@ -45,7 +50,7 @@ class Settings(BaseSettings):
     llm_enabled: bool = False
     llm_provider: Literal["anthropic", "openai"] = "anthropic"
     llm_api_key: str | None = None
-    llm_model: str = "claude-sonnet-5"
+    llm_model: str = "claude-sonnet-5-6"
     llm_base_url: str = "https://api.anthropic.com"
     llm_api_version: str = "2023-06-01"
     llm_max_tokens: int = 2000

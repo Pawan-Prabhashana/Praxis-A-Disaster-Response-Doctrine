@@ -18,7 +18,7 @@ from app.api.router import api_router
 from app.api.routes import health
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
-from app.core.middleware import RequestContextMiddleware
+from app.core.middleware import EditKeyMiddleware, RequestContextMiddleware
 
 
 @asynccontextmanager
@@ -63,15 +63,21 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=f"{settings.app_name} API",
         version=settings.app_version,
-        summary="Disaster Response Doctrine & Command Platform for Sri Lanka.",
+        summary="Flood and landslide risk and response planning for Sri Lanka.",
         lifespan=lifespan,
+        # Under /api so the docs work through the production proxy too.
+        docs_url="/api/docs",
+        redoc_url=None,
+        openapi_url="/api/openapi.json",
     )
+
+    if settings.edit_key:
+        app.add_middleware(EditKeyMiddleware, key=settings.edit_key)
 
     # CORS for the browser client (Vite dev server by default).
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
         expose_headers=["X-Request-ID"],

@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
+import re
+import secrets
 import time
 import uuid
 from collections.abc import Awaitable, Callable
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.responses import JSONResponse, Response
 
 from app.core.logging import get_logger, request_id_ctx
 
 _REQUEST_ID_HEADER = "X-Request-ID"
+_EDIT_KEY_HEADER = "X-Praxis-Key"
+_SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+# POSTs that compute an answer and store nothing.
+_STATELESS_POSTS = ("/preview-score", "/playbooks/optimize")
 _log = get_logger("praxis.request")
 
 
@@ -29,7 +36,8 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        request_id = request.headers.get(_REQUEST_ID_HEADER) or uuid.uuid4().hex
+        given = request.headers.get(_REQUEST_ID_HEADER, "")
+        request_id = given if _SAFE_REQUEST_ID.match(given) else uuid.uuid4().hex
         token = request_id_ctx.set(request_id)
         start = time.perf_counter()
 
@@ -57,3 +65,28 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             duration_ms=duration_ms,
         )
         return response
+
+
+class EditKeyMiddleware(BaseHTTPMiddleware):
+    """Require a shared key for requests that change stored data.
+
+    Meant for a public demo, where anyone can explore but only the owner should
+    save or delete. It is one shared secret, not user accounts.
+    """
+
+    def __init__(self, app, *, key: str) -> None:
+        super().__init__(app)
+        self._key = key.encode()
+
+    async def dispatch(
+        self,
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        open_request = request.method in _SAFE_METHODS or (
+            request.method == "POST" and request.url.path.endswith(_STATELESS_POSTS)
+        )
+        given = request.headers.get(_EDIT_KEY_HEADER, "").encode()
+        if open_request or secrets.compare_digest(given, self._key):
+            return await call_next(request)
+        return JSONResponse({"detail": "This server needs an edit key to save changes."}, 401)
