@@ -108,7 +108,7 @@ const si: Messages = {
       roads: "මාර්ග ජාලය",
       roadsNote: "OpenStreetMap මාර්ග; වැසීම් ගංවතුරෙන් අනුමාන කර ඇත",
       shelters: "අපේක්ෂිත නවාතැන්",
-      sheltersNote: "OpenStreetMap හි පාසල්, ශාලා සහ පන්සල්, නිල ලැයිස්තුවක් නොවේ",
+      sheltersNote: "OpenStreetMap හි පාසල්, විද්‍යාල සහ ප්‍රජා මධ්‍යස්ථාන, නිල ලැයිස්තුවක් නොවේ",
       incidents: "ඓතිහාසික සිද්ධි",
       incidentsNote: "පෙර ගංවතුර/නායයෑම් වාර්තා (DesInventar)",
       rivers: "ගං මිනුම් ලක්ෂ්‍ය",

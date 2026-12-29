@@ -104,7 +104,8 @@ const en = {
       roads: "Road network",
       roadsNote: "OpenStreetMap roads; closures inferred from the flood",
       shelters: "Candidate shelters",
-      sheltersNote: "Schools, halls and temples in OpenStreetMap, not an official list",
+      sheltersNote:
+        "Schools, colleges and community centres in OpenStreetMap, not an official list",
       incidents: "Historical incidents",
       incidentsNote: "Past flood/landslide records (DesInventar)",
       rivers: "River gauge points",
