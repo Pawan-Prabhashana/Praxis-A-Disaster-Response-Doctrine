@@ -90,9 +90,9 @@ async def test_fetch_failure_degrades_to_stale_last_known() -> None:
     respx.get(FLOOD_API).mock(return_value=httpx.Response(200, json=_FLOOD))
     good = await get_current_conditions(_SLUG)
 
-    # Force cache expiry (monotonic now >> 0) so the refetch path runs.
-    live._CACHE[_SLUG] = (0.0, good)
+    live._CACHE[_SLUG] = (float("-inf"), good)  # expired, so the refetch path runs
     weather.mock(return_value=httpx.Response(500))
+    respx.get(live.MET_NORWAY_API).mock(return_value=httpx.Response(500))
 
     stale = await get_current_conditions(_SLUG)
     assert stale.stale is True
@@ -104,5 +104,36 @@ async def test_fetch_failure_degrades_to_stale_last_known() -> None:
 @respx.mock
 async def test_no_cache_and_fetch_failure_raises() -> None:
     respx.get(WEATHER_API).mock(return_value=httpx.Response(503))
+    respx.get(live.MET_NORWAY_API).mock(return_value=httpx.Response(503))
     with pytest.raises(ConditionsUnavailableError):
         await get_current_conditions(_SLUG)
+
+
+def _step(time: str, **blocks: float) -> dict:
+    data = {"instant": {"details": {"air_temperature": 24.0, "wind_speed": 3.0}}}
+    for name, amount in blocks.items():
+        data[name] = {"details": {"precipitation_amount": amount}}
+    return {"time": time, "data": data}
+
+
+@respx.mock
+async def test_rate_limit_falls_back_to_met_norway() -> None:
+    respx.get(WEATHER_API).mock(return_value=httpx.Response(429))
+    respx.get(FLOOD_API).mock(return_value=httpx.Response(200, json=_FLOOD))
+    series = [
+        # 17:00 UTC is 22:30 in Sri Lanka; 19:00 UTC is already tomorrow there.
+        _step("2026-09-20T17:00:00Z", next_1_hours=1.0, next_6_hours=99.0),
+        _step("2026-09-20T18:00:00Z", next_1_hours=2.0),
+        _step("2026-09-20T19:00:00Z", next_6_hours=6.0),
+        _step("2026-09-20T20:00:00Z", next_6_hours=50.0),  # inside the block above
+        _step("2026-09-21T01:00:00Z", next_6_hours=4.0),
+    ]
+    payload = {"properties": {"timeseries": series}}
+    respx.get(live.MET_NORWAY_API).mock(return_value=httpx.Response(200, json=payload))
+
+    cond = await get_current_conditions(_SLUG)
+
+    assert cond.stale is False
+    assert cond.source.startswith("MET Norway")
+    assert cond.temperature_c == 24.0
+    assert [d.precipitation_mm for d in cond.rain_forecast] == [3.0, 10.0]

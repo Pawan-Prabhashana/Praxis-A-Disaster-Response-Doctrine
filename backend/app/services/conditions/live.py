@@ -1,31 +1,34 @@
-"""Fetch LIVE regional conditions for a scenario, honestly.
+"""Fetch live regional conditions for a scenario.
 
-The one live surface in Praxis. It samples current weather + a short rainfall
-outlook (Open-Meteo forecast API) and a short river-discharge outlook (GloFAS
-flood API) at the scenario's primary weather/river point, right now.
+Samples current weather and a short rainfall outlook at the scenario's primary
+weather point, plus a GloFAS river-discharge outlook. Weather comes from
+Open-Meteo, or from MET Norway when Open-Meteo is rate limited or down.
 
-Honesty rules (non-negotiable):
-  * Data is marked ``is_live`` with a ``fetched_at`` timestamp and the source.
-  * Results are cached briefly (``_TTL_SECONDS``) to avoid hammering the API.
-  * On a fetch failure we return the last-known values with ``stale=True`` and a
-    reason — we NEVER fabricate a reading. With no cache to fall back on, the
-    caller gets a clear error (503) rather than invented numbers.
-
-Fetching is isolated in ``_fetch_forecast`` / ``_fetch_flood`` so tests mock those
-(no live network in tests).
+  * Every reading carries its source and a ``fetched_at`` timestamp.
+  * Results are cached briefly to be polite to the providers.
+  * If every provider fails, the last reading is returned with ``stale=True``;
+    with nothing cached the caller gets a 503. A value is never invented.
 """
 
 from __future__ import annotations
 
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 
 from app.core.logging import get_logger
 from app.etl import seed_manifest as m
 from app.etl.http import USER_AGENT
-from app.etl.openmeteo import FLOOD_API, WEATHER_API, parse_current, parse_flood
+from app.etl.openmeteo import (
+    FLOOD_API,
+    WEATHER_API,
+    CurrentWeather,
+    WeatherDay,
+    parse_current,
+    parse_flood,
+)
 from app.schemas.conditions import (
     ConditionsLocation,
     CurrentConditions,
@@ -39,6 +42,8 @@ _log = get_logger("praxis.conditions")
 _TTL_SECONDS = 600  # serve a cached live reading for up to 10 minutes
 _FORECAST_DAYS = 5
 _TIMEOUT = 12.0
+_SRI_LANKA = ZoneInfo("Asia/Colombo")
+MET_NORWAY_API = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
 
 # slug -> (monotonic fetched-at, payload). Process-local best-effort cache.
 _CACHE: dict[str, tuple[float, CurrentConditions]] = {}
@@ -88,11 +93,55 @@ async def _fetch_flood(lat: float, lon: float) -> dict:
     )
 
 
+async def _fetch_met_norway(lat: float, lon: float) -> dict:
+    """MET Norway's global forecast, the backup weather provider."""
+    return await _fetch_json(MET_NORWAY_API, {"lat": round(lat, 4), "lon": round(lon, 4)})
+
+
+def parse_met_norway(payload: dict) -> CurrentWeather:
+    """Current values plus daily rainfall summed from hourly and 6-hourly steps."""
+    series = payload["properties"]["timeseries"]
+    now = series[0]
+    instant = now["data"]["instant"]["details"]
+    daily: dict[date, float] = {}
+    covered_until: datetime | None = None
+    for step in series:
+        start = datetime.fromisoformat(step["time"])
+        if covered_until is not None and start < covered_until:
+            continue
+        for block, hours in (("next_1_hours", 1), ("next_6_hours", 6)):
+            if block in step["data"]:
+                day = start.astimezone(_SRI_LANKA).date()
+                amount = step["data"][block]["details"].get("precipitation_amount", 0.0)
+                daily[day] = daily.get(day, 0.0) + amount
+                covered_until = start + timedelta(hours=hours)
+                break
+    next_hour = now["data"].get("next_1_hours", {}).get("details", {})
+    return CurrentWeather(
+        observed_at=now["time"],
+        temperature_c=instant.get("air_temperature"),
+        precipitation_mm=next_hour.get("precipitation_amount"),
+        wind_speed_ms=instant.get("wind_speed"),
+        forecast=[
+            WeatherDay(day, round(amount, 1), None, None)
+            for day, amount in sorted(daily.items())[:_FORECAST_DAYS]
+        ],
+    )
+
+
+async def _weather_now(lat: float, lon: float) -> tuple[CurrentWeather, str]:
+    """Current weather and the name of the provider that supplied it."""
+    try:
+        return parse_current(await _fetch_forecast(lat, lon)), "Open-Meteo"
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        _log.warning("conditions.primary_failed", detail=str(exc)[:200])
+        return parse_met_norway(await _fetch_met_norway(lat, lon)), "MET Norway"
+
+
 async def _build_live(man: m.ScenarioManifest) -> CurrentConditions:
-    """Fetch and assemble a fresh live reading. Raises on fetch failure."""
+    """Fetch and assemble a fresh live reading. Raises if every provider fails."""
     wp = man.weather_points[0]
-    forecast_payload = await _fetch_forecast(wp.lat, wp.lon)
-    cur = parse_current(forecast_payload)
+    cur, provider = await _weather_now(wp.lat, wp.lon)
 
     discharge: DischargeOutlook | None = None
     if man.river_points:
@@ -106,8 +155,7 @@ async def _build_live(man: m.ScenarioManifest) -> CurrentConditions:
                 lon=rp.lon,
                 current_m3s=flood_days[0].mean if flood_days else None,
                 series=[
-                    DischargeOutlookDay(date=d.valid_date, discharge_m3s=d.mean)
-                    for d in flood_days
+                    DischargeOutlookDay(date=d.valid_date, discharge_m3s=d.mean) for d in flood_days
                 ],
             )
         except (httpx.HTTPError, ValueError, KeyError) as exc:
@@ -129,6 +177,7 @@ async def _build_live(man: m.ScenarioManifest) -> CurrentConditions:
             for d in cur.forecast
         ],
         discharge=discharge,
+        source=f"{provider} (weather), GloFAS via Open-Meteo (river discharge)",
     )
 
 
