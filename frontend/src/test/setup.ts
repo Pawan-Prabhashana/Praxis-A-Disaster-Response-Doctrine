@@ -17,6 +17,15 @@ if (!window.matchMedia) {
   }));
 }
 
+// jsdom has no ResizeObserver; the charts only need it to exist.
+if (!window.ResizeObserver) {
+  window.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
 afterEach(() => {
   cleanup();
 });

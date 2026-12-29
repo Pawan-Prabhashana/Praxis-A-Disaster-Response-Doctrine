@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Outlet } from "react-router-dom";
 
 import { OfflineBanner } from "@/components/shell/OfflineBanner";
-import { Sidebar } from "@/components/shell/Sidebar";
+import { MobileNav, Sidebar } from "@/components/shell/Sidebar";
 import { Topbar } from "@/components/shell/Topbar";
 import { applyTheme, useUiStore } from "@/store/ui";
 
@@ -18,7 +18,7 @@ export function AppShell() {
   }, [theme]);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-background">
+    <div className="flex h-dvh flex-col overflow-hidden bg-background">
       <Topbar />
       <OfflineBanner />
       <div className="flex flex-1 overflow-hidden">
@@ -27,6 +27,7 @@ export function AppShell() {
           <Outlet />
         </main>
       </div>
+      <MobileNav />
     </div>
   );
 }

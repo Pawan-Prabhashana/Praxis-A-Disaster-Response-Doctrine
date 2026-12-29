@@ -48,11 +48,11 @@ function renderShell() {
 }
 
 describe("AppShell", () => {
-  it("renders navigation links for all four response-loop stages", () => {
+  it("links to the risk outlook and all four stages in the side rail and the mobile bar", () => {
     renderShell();
 
-    for (const stage of ["Sense", "Decide", "Act", "Learn"]) {
-      expect(screen.getByRole("link", { name: new RegExp(stage, "i") })).toBeInTheDocument();
+    for (const page of ["Risk outlook", "Sense", "Decide", "Act", "Learn"]) {
+      expect(screen.getAllByRole("link", { name: new RegExp(page, "i") })).toHaveLength(2);
     }
   });
 

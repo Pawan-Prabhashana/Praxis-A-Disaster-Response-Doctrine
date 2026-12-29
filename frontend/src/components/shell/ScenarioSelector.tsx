@@ -15,9 +15,8 @@ import { cn } from "@/lib/utils";
 import { useUiStore } from "@/store/ui";
 
 /**
- * Global scenario selector, wired to GET /api/v1/scenarios. Lists the real
- * seeded scenarios and stores the active selection in the UI store. (Map and
- * data layers arrive in Phase 3 — this only selects the scenario.)
+ * Scenario selector. Lists the loaded scenarios, newest first, and stores the
+ * active one in the UI store.
  */
 export function ScenarioSelector() {
   const { t } = useTranslation();
@@ -25,9 +24,9 @@ export function ScenarioSelector() {
   const selectedSlug = useUiStore((s) => s.selectedScenarioSlug);
   const setSelected = useUiStore((s) => s.setSelectedScenario);
 
-  // Default to the first scenario once loaded and nothing is selected yet.
+  // Fall back to the newest scenario when none is chosen, or the remembered one is gone.
   useEffect(() => {
-    if (!selectedSlug && scenarios && scenarios.length > 0) {
+    if (scenarios && !scenarios.some((s) => s.slug === selectedSlug)) {
       setSelected(scenarios[0]?.slug ?? null);
     }
   }, [scenarios, selectedSlug, setSelected]);
@@ -46,7 +45,7 @@ export function ScenarioSelector() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="group flex min-w-[13rem] max-w-[22rem] items-center gap-2.5 rounded-md border border-border bg-surface-raised px-3 py-1.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className="group flex min-w-0 max-w-[22rem] flex-1 md:min-w-[13rem] md:flex-none items-center gap-2.5 rounded-md border border-border bg-surface-raised px-3 py-1.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
           <Layers className="h-4 w-4 shrink-0 text-muted-foreground" />
           <span className="flex flex-1 flex-col overflow-hidden leading-tight">

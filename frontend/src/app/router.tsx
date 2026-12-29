@@ -16,6 +16,10 @@ export const router = createBrowserRouter(
       children: [
         { index: true, element: <LandingRoute /> },
         {
+          path: "risk",
+          lazy: async () => ({ Component: (await import("@/routes/Risk")).default }),
+        },
+        {
           path: "sense",
           lazy: async () => ({ Component: (await import("@/routes/Sense")).default }),
         },

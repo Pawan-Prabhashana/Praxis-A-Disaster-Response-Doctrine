@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router-dom";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { LOOP_ITEMS, type NavItem, OVERVIEW_ITEM } from "@/config/nav";
+import { LOOP_ITEMS, type NavItem, OVERVIEW_ITEM, RISK_ITEM } from "@/config/nav";
 import { cn } from "@/lib/utils";
 import { useUiStore } from "@/store/ui";
 
@@ -62,12 +62,13 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        "flex shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-200",
+        "hidden shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-200 md:flex",
         collapsed ? "w-16" : "w-60",
       )}
     >
-      <nav className="flex flex-1 flex-col gap-1 p-3" aria-label="Primary">
+      <nav className="flex flex-1 flex-col gap-1 p-3" aria-label={t("nav.primary")}>
         <NavRow item={OVERVIEW_ITEM} collapsed={collapsed} />
+        <NavRow item={RISK_ITEM} collapsed={collapsed} />
 
         <div className="mt-4 mb-1 px-3">
           {!collapsed && (
@@ -97,18 +98,49 @@ export function Sidebar() {
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
             collapsed && "justify-center px-0",
           )}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={collapsed ? t("nav.expand") : t("nav.collapse")}
         >
           {collapsed ? (
             <PanelLeftOpen className="h-4 w-4" />
           ) : (
             <>
               <PanelLeftClose className="h-4 w-4" />
-              <span>Collapse</span>
+              <span>{t("nav.collapse")}</span>
             </>
           )}
         </button>
       </div>
     </aside>
+  );
+}
+
+/** Bottom tab bar for phones, where a side rail would take most of the width. */
+export function MobileNav() {
+  const { t } = useTranslation();
+  return (
+    <nav
+      className="flex shrink-0 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+      aria-label={t("nav.primary")}
+    >
+      {[OVERVIEW_ITEM, RISK_ITEM, ...LOOP_ITEMS].map((item) => {
+        const Icon = item.icon;
+        return (
+          <NavLink
+            key={item.path}
+            to={item.path}
+            end={item.path === "/"}
+            className={({ isActive }) =>
+              cn(
+                "flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-2 text-[0.625rem] font-medium leading-tight",
+                isActive ? "text-primary" : "text-muted-foreground",
+              )
+            }
+          >
+            <Icon className="h-5 w-5 shrink-0" />
+            <span className="w-full truncate text-center">{t(item.labelKey)}</span>
+          </NavLink>
+        );
+      })}
+    </nav>
   );
 }
