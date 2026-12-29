@@ -158,10 +158,14 @@ def cmd_ml_build_data() -> None:
 
 
 @ml_app.command("train")
-def cmd_ml_train() -> None:
+def cmd_ml_train(
+    check: bool = typer.Option(False, help="Fail if the committed scores are not reproduced."),
+) -> None:
     """Cross-validate, refit and write the model artefacts."""
+    from app.ml.model import load_model
     from app.ml.train import train
 
+    committed = load_model().spec["evaluation"]
     report = train()
     for hazard in ("flood", "landslide"):
         result = report[hazard]
@@ -174,6 +178,20 @@ def cmd_ml_train() -> None:
                 name + marker, f"{metrics['average_precision']:.3f}", f"{metrics['roc_auc']:.3f}"
             )
         console.print(table)
+        if check:
+            _require_same_scores(hazard, committed[hazard]["candidates"], result["candidates"])
+
+
+def _require_same_scores(hazard: str, committed: dict, fresh: dict) -> None:
+    """Allow only the last-digit drift that different CPUs can cause."""
+    for name, scores in committed.items():
+        for metric in ("average_precision", "roc_auc"):
+            if abs(scores[metric] - fresh[name][metric]) > 0.005:
+                console.print(
+                    f"[red]{hazard} {name} {metric}: committed {scores[metric]}, "
+                    f"retrained {fresh[name][metric]}[/]"
+                )
+                raise typer.Exit(1)
 
 
 @app.command("demo-seed")
