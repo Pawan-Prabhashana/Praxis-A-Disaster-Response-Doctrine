@@ -1,12 +1,11 @@
-"""Numeric-consistency guard — the structural anti-hallucination boundary.
+"""Fact guard: the structural check on generated prose.
 
-Rule enforced: **every number in the generated prose must trace back to a number
-in ``BriefFacts``.** We build a pool of every numeric token that appears anywhere
-in the facts payload (numeric fields and numbers embedded in strings such as
-dates, notes, and assumptions — all themselves facts), then check each number in
-each generated section against it. A section containing a number that is NOT in
-the pool has failed and is repaired from the deterministic template. No
-unverified figure is ever emitted. Guard outcomes are logged by the generator.
+Two rules. **Every number must trace back to a number in the facts**, and **every
+district named must be one the facts mention.** For numbers we build a pool of
+every numeric token anywhere in the facts payload (numeric fields and numbers
+embedded in strings such as dates and notes), then check each number in
+each generated section against it. A section that breaks either rule is replaced by
+the deterministic template. Guard outcomes are logged by the generator.
 """
 
 from __future__ import annotations
@@ -16,6 +15,7 @@ import re
 
 from pydantic import BaseModel, Field
 
+from app.etl.crosswalk import DISTRICT_NAMES
 from app.services.brief.content import BriefSection
 from app.services.brief.facts import BriefFacts
 
@@ -88,12 +88,9 @@ def number_matches(candidate: float, pool: set[float]) -> bool:
     0.5% of the value (formatting/rounding of large populations). A number
     materially different from every source value is rejected.
 
-    SCOPE / KNOWN LIMITATION (documented honestly in docs/BRIEF.md): this is a
-    value-membership check — it verifies a number appears *somewhere* in the
-    computed facts, NOT that it is used in the right context/unit. A real value
-    reused in the wrong claim, and non-numeric assertions, are NOT caught. The
-    product claim is scoped accordingly: the brief cannot introduce a number that
-    is absent from Praxis's computed facts.
+    Known limit (docs/BRIEF.md): this checks membership, not meaning. A real value
+    reused in the wrong claim is not caught, nor are non-numeric assertions other
+    than district names.
     """
     return any(abs(candidate - allowed) <= max(0.5, abs(allowed) * 0.005) for allowed in pool)
 
@@ -108,13 +105,21 @@ def offending_numbers(text: str, pool: set[float]) -> list[str]:
     return bad
 
 
-# Backwards-compatible private alias (used by check_section below).
-_matches = number_matches
+def unsupported_districts(text: str, facts_text: str) -> list[str]:
+    """Sri Lankan districts named in ``text`` that the facts never mention."""
+    return [
+        name
+        for name in DISTRICT_NAMES
+        if re.search(rf"\b{re.escape(name)}\b", text, re.IGNORECASE)
+        and not re.search(rf"\b{re.escape(name)}\b", facts_text, re.IGNORECASE)
+    ]
 
 
-def check_section(section: BriefSection, pool: set[float]) -> SectionGuard:
-    """Validate every number in one generated section against the pool."""
+def check_section(section: BriefSection, pool: set[float], facts_text: str = "") -> SectionGuard:
+    """Validate one generated section's numbers and district names."""
     offending: list[str] = []
+    if facts_text:
+        offending += unsupported_districts(" ".join(section.paragraphs), facts_text)
     checked = 0
     for paragraph in section.paragraphs:
         for match in _NUMBER_RE.findall(paragraph):
@@ -122,7 +127,7 @@ def check_section(section: BriefSection, pool: set[float]) -> SectionGuard:
             if value is None:
                 continue
             checked += 1
-            if not _matches(value, pool):
+            if not number_matches(value, pool):
                 offending.append(match)
     return SectionGuard(
         key=str(section.key),
@@ -135,5 +140,6 @@ def check_section(section: BriefSection, pool: set[float]) -> SectionGuard:
 def verify_brief(facts: BriefFacts, sections: list[BriefSection]) -> GuardReport:
     """Validate a set of generated sections; report per-section pass/fail."""
     pool = build_number_pool(facts)
-    reports = [check_section(s, pool) for s in sections]
+    facts_text = json.dumps(facts.model_dump(mode="json"), ensure_ascii=False)
+    reports = [check_section(s, pool, facts_text) for s in sections]
     return GuardReport(ok=all(r.ok for r in reports), sections=reports)

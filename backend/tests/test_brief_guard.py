@@ -19,8 +19,8 @@ def _section(text: str) -> BriefSection:
 def test_guard_passes_numbers_present_in_facts() -> None:
     facts = make_facts()
     pool = build_number_pool(facts)
-    # 549,007 covered + 260 teams are real facts; formatting/commas are tolerated.
-    section = _section("The strategy covers 549,007 people with 260 teams.")
+    # 569,007 covered + 260 teams are real facts; formatting/commas are tolerated.
+    section = _section("The strategy covers 569,007 people with 260 teams.")
     report = check_section(section, pool)
     assert report.ok
     assert report.numbers_checked == 2
@@ -67,3 +67,11 @@ def test_verify_brief_flags_the_offending_section_only() -> None:
     report = verify_brief(facts, [good, bad])
     assert not report.ok
     assert report.failed_keys == {"situation"}
+
+
+def test_guard_rejects_a_district_the_facts_never_mention() -> None:
+    facts = make_facts()
+    invented = _section("Send every team to Batticaloa and Kalutara.")
+    report = verify_brief(facts, [invented])
+    assert not report.ok
+    assert report.sections[0].offending == ["Batticaloa"]

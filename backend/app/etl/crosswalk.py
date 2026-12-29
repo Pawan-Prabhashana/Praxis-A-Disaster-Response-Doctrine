@@ -82,12 +82,12 @@ _COD_NAMES = {
 
 # Explicit DesInventar spelling variants (normalised) → P-code.
 _NAME_VARIANTS = {
-    "moneragala": "LK82",   # DesInventar spelling of Monaragala
-    "mulativu": "LK44",     # Mullaitivu variants
+    "moneragala": "LK82",  # DesInventar spelling of Monaragala
+    "mulativu": "LK44",  # Mullaitivu variants
     "mullativu": "LK44",
     "mullaitivu": "LK44",
     "ampara": "LK52",
-    "amparai": "LK52",      # older spelling
+    "amparai": "LK52",  # older spelling
     "nuwaraeliya": "LK23",
 }
 
@@ -120,6 +120,9 @@ def resolve_district(di_level1_code: str | None, di_name: str | None) -> Crosswa
     if pcode:
         return CrosswalkResult(pcode, "name")
     return CrosswalkResult(None, "unmatched")
+
+
+DISTRICT_NAMES: tuple[str, ...] = tuple(_COD_NAMES.values())
 
 
 def all_pcodes() -> tuple[str, ...]:

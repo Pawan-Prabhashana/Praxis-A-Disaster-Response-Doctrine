@@ -9,7 +9,7 @@ remains overridable in staging/production.
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -38,31 +38,32 @@ class Settings(BaseSettings):
     # (host port 5433 — see docker-compose.yml / .env.example).
     database_url: str = "postgresql+asyncpg://praxis:praxis@localhost:5433/praxis"
 
-    # --- LLM (Phase 6 — operational brief narration) ------------------------
-    # The brief generator narrates REAL computed facts. The LLM is strictly
-    # optional: with it disabled or no key present, the app renders a complete
-    # brief from the deterministic template — every code path works offline and
-    # with no key (tests never call a real API). Configure via PRAXIS_LLM_*.
+    # --- LLM (optional brief narration) --------------------------------------
+    # Off by default: every brief renders in full from the deterministic template.
+    # "anthropic" speaks the Messages API; "openai" speaks the chat-completions API
+    # that Ollama (free, local), Groq, Gemini and OpenRouter all accept.
     llm_enabled: bool = False
+    llm_provider: Literal["anthropic", "openai"] = "anthropic"
     llm_api_key: str | None = None
     llm_model: str = "claude-sonnet-5"
-    # Anthropic Messages API by default; override for a compatible gateway.
     llm_base_url: str = "https://api.anthropic.com"
     llm_api_version: str = "2023-06-01"
     llm_max_tokens: int = 2000
-    llm_timeout_s: float = 30.0
+    llm_timeout_s: float = 60.0
 
     @property
     def llm_ready(self) -> bool:
-        """True only when narration is both enabled and has a key to use."""
-        return self.llm_enabled and bool(self.llm_api_key)
+        """Narration is on and usable. A local OpenAI-style server needs no key."""
+        return self.llm_enabled and (bool(self.llm_api_key) or self.llm_provider == "openai")
 
     # --- CORS ---------------------------------------------------------------
     # Comma-separated list of allowed origins for the browser client.
     # `NoDecode` disables pydantic-settings' automatic JSON decoding so a plain
     # comma-separated env value (e.g. "http://a,http://b") is handled by the
     # validator below rather than being rejected as invalid JSON.
-    cors_origins: Annotated[list[str], NoDecode] = Field(default=["http://localhost:5173"])
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default=["http://localhost:5173", "http://127.0.0.1:5173"]
+    )
 
     @field_validator("cors_origins", mode="before")
     @classmethod

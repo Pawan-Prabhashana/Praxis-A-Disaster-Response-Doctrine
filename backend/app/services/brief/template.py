@@ -39,9 +39,10 @@ def _situation(facts: BriefFacts) -> list[str]:
     s = facts.scenario
     when = f" ({s.event_date.isoformat()})" if s.event_date else ""
     paras = [
-        f"{s.name}{when} is a {s.hazard_type} event. Within the observed flood extent, "
-        f"an estimated {_n(facts.scorecard.total_at_risk)} people across the affected "
-        f"districts are at risk."
+        f"{s.name}{when} is a {s.hazard_type} event. An estimated "
+        f"{_n(facts.scorecard.total_at_risk)} people are at risk: those inside the observed "
+        f"flood extent, plus those on landslide-prone slopes weighted by modelled landslide "
+        f"probability."
     ]
     if s.description:
         paras.append(s.description)
@@ -53,7 +54,7 @@ def _strategy(facts: BriefFacts) -> list[str]:
     sc = facts.scorecard
     paras = [
         f"This brief recommends the “{st.name}” strategy. It prioritises "
-        f"{st.priority_region_count} district(s) — {_join_regions(facts)} — covering "
+        f"{st.priority_region_count} district(s) ({_join_regions(facts)}), covering "
         f"{_n(sc.covered_at_risk)} of the {_n(sc.total_at_risk)} at-risk population.",
         f"It activates {_n(st.activated_shelter_count)} shelter(s) providing an estimated "
         f"{_n(st.activated_capacity)} spaces, supported by {_n(st.response_teams)} response "
@@ -91,7 +92,7 @@ def _performance(facts: BriefFacts) -> list[str]:
         if r.point_is_optimistic:
             note += (
                 f" Note the deterministic point score ({_score(r.point_overall)}) sits above "
-                f"the median under uncertainty — treat the point score as optimistic."
+                f"the median under uncertainty, so treat it as optimistic."
             )
         paras.append(note)
     return paras
@@ -103,7 +104,8 @@ def _tasking(facts: BriefFacts) -> list[str]:
     if st.priority_regions:
         lines = [
             f"{r.name}: {_n(r.at_risk_population)} at risk"
-            + (" — access impaired by closures" if r.is_access_impaired else "")
+            + (", mostly landslide" if r.landslide_exposed > r.flood_exposed else "")
+            + (", road access impaired" if r.is_access_impaired else "")
             for r in st.priority_regions
         ]
         paras.append("Priority districts for tasking: " + "; ".join(lines) + ".")
@@ -112,16 +114,18 @@ def _tasking(facts: BriefFacts) -> list[str]:
         f"spaces) and deploy {_n(st.response_teams)} team(s) and {_n(st.boats)} boat(s), "
         f"allocated {st.allocation.replace('_', ' ')}."
     )
+    evacuated = [r.name for r in st.priority_regions if r.is_evacuated]
     evac = (
-        f"Evacuate districts whose at-risk population is at least "
-        f"{_n(st.evacuation_threshold)}."
-        if st.evacuation_threshold > 0
-        else "Evacuation is advised across all prioritised districts."
+        f"Evacuate early in {', '.join(evacuated)} (at least {_n(st.evacuation_threshold)} "
+        f"people at risk)."
+        if evacuated
+        else "This plan orders no early evacuation."
     )
     access = (
-        " Route around closed roads where flagged."
+        " Shelters behind inferred road closures stay shut."
         if st.avoid_closed_roads
-        else " Road closures are not being routed around in this plan."
+        else " Shelters behind inferred road closures are opened as well, in case the closures "
+        "prove less severe."
     )
     paras.append(evac + access)
     return paras
@@ -172,7 +176,7 @@ _BUILDERS = {
 
 
 def template_headline(facts: BriefFacts) -> str:
-    return f"Operational brief — {facts.strategy.name}"
+    return f"Operational brief: {facts.strategy.name}"
 
 
 def render_section(key: SectionKey, facts: BriefFacts) -> BriefSection:

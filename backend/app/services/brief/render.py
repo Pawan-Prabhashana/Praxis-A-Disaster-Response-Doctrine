@@ -19,8 +19,18 @@ from xhtml2pdf import pisa
 from app.services.brief.content import BriefContent
 from app.services.brief.facts import BriefFacts
 
-_PROVENANCE_LABEL = {"real": "Real data", "synthetic": "Sample data", "assumption": "Assumption"}
-_PROVENANCE_COLOR = {"real": "#1a7f5a", "synthetic": "#b45309", "assumption": "#1d4ed8"}
+_PROVENANCE_LABEL = {
+    "real": "Real data",
+    "modelled": "Modelled",
+    "synthetic": "Inferred",
+    "assumption": "Assumption",
+}
+_PROVENANCE_COLOR = {
+    "real": "#1a7f5a",
+    "modelled": "#6d28d9",
+    "synthetic": "#b45309",
+    "assumption": "#1d4ed8",
+}
 
 _env = Environment(autoescape=select_autoescape(["html", "xml"]))
 _env.filters["comma"] = lambda v: f"{round(float(v)):,}"

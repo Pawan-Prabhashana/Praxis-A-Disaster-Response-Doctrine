@@ -14,6 +14,7 @@ from datetime import date
 from pydantic import BaseModel, Field
 
 from app.schemas.playbook import LeverSet
+from app.services.scoring.core import region_demand
 from app.services.scoring.models import Provenance, ScoreResult, ScoringInputs
 from app.services.scoring.stress import StressResult
 
@@ -47,6 +48,9 @@ class PriorityRegionFact(BaseModel):
     name: str
     population: int
     at_risk_population: int
+    flood_exposed: int
+    landslide_exposed: int
+    is_evacuated: bool
     is_access_impaired: bool
 
 
@@ -59,8 +63,6 @@ class StrategyFacts(BaseModel):
     priority_region_count: int
     activated_shelter_count: int
     activated_capacity: int
-    capacity_known: int
-    capacity_assumed: int
     assumed_capacity_shelters: int
     response_teams: int
     boats: int
@@ -161,6 +163,9 @@ def build_brief_facts(
             name=r.name,
             population=r.population,
             at_risk_population=round(r.at_risk_population),
+            flood_exposed=round(r.flood_exposed),
+            landslide_exposed=round(r.landslide_exposed),
+            is_evacuated=r.is_evacuated,
             is_access_impaired=r.is_access_impaired,
         )
         for r in inputs.regions
@@ -169,23 +174,24 @@ def build_brief_facts(
     priority.sort(key=lambda r: -r.at_risk_population)
 
     a = inputs.assumptions
-    response_capacity = (
+    response_capacity = round(
         inputs.resources.response_teams * a.team_capacity + inputs.resources.boats * a.boat_capacity
     )
+    demand = [region_demand(r, inputs) for r in inputs.regions if r.is_priority]
     strategy = StrategyFacts(
         name=playbook_name,
         description=playbook_description,
         priority_regions=priority,
         priority_region_count=len(priority),
-        activated_shelter_count=inputs.shelters.activated_count,
-        activated_capacity=round(inputs.shelters.capacity_known + inputs.shelters.capacity_assumed),
-        capacity_known=round(inputs.shelters.capacity_known),
-        capacity_assumed=round(inputs.shelters.capacity_assumed),
-        assumed_capacity_shelters=inputs.shelters.assumed_capacity_count,
+        activated_shelter_count=round(sum(d.shelters_open for d in demand)),
+        activated_capacity=round(sum(d.capacity_usable for d in demand)),
+        assumed_capacity_shelters=sum(
+            r.capacity_assumed_count for r in inputs.regions if r.is_priority
+        ),
         response_teams=inputs.resources.response_teams,
         boats=inputs.resources.boats,
-        team_capacity=a.team_capacity,
-        boat_capacity=a.boat_capacity,
+        team_capacity=round(a.team_capacity),
+        boat_capacity=round(a.boat_capacity),
         response_capacity=response_capacity,
         allocation=inputs.resources.allocation,
         evacuation_threshold=levers.evacuation.at_risk_threshold,
@@ -264,7 +270,7 @@ def _synthetic_influences(metrics: list[MetricFact]) -> list[str]:
     for m in metrics:
         if m.provenance is Provenance.SYNTHETIC:
             out.append(
-                f"{m.label} is computed from synthetic road-closure sample data "
-                "(indicative only, not an official record)."
+                f"{m.label} rests on road closures inferred from the flood mask, "
+                "not an official closure record."
             )
     return out

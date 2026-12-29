@@ -15,7 +15,7 @@ def test_html_render_includes_key_facts_and_banner() -> None:
     assert facts.strategy.name in html
     # Honesty banner and provenance survive into the document.
     assert "validated against source" in html
-    assert "Sample data" in html  # synthetic accessibility badge label
+    assert "Inferred" in html  # accessibility rests on inferred closures
 
 
 def test_pdf_render_produces_a_real_pdf() -> None:
