@@ -18,6 +18,7 @@ from shapely.geometry import Point
 
 from app.core.logging import get_logger
 from app.db.sync_session import sync_engine, sync_session
+from app.etl import seed_manifest as m
 from app.etl.geo import to_wgs84
 from app.etl.http import download_file
 from app.etl.loading import replace_geo_by_source
@@ -27,7 +28,6 @@ from app.ingest.scenario import require_scenario
 _log = get_logger("praxis.ingest.desinventar")
 
 EXPORT_URL = "https://www.desinventar.net/DesInventar/download/DI_export_lka.zip"
-SEED_DISTRICT_NAMES = {"Ratnapura", "Kalutara", "Galle", "Matara", "Colombo"}
 _HAZARD_KEYWORDS = ("flood", "landslide", "mass movement", "cyclone", "storm")
 
 
@@ -85,21 +85,23 @@ def _iter_cards(zip_path: str):
                 yield card
 
 
-def run_desinventar(*, force: bool = False) -> dict[str, int]:
-    """Load historical flood/landslide incidents for the seed districts."""
+def run_desinventar(slug: str | None = None, *, force: bool = False) -> dict[str, int]:
+    """Load historical flood/landslide incidents for a scenario's districts."""
+    man = m.get_manifest(slug)
+    district_names = set(man.district_names)
     zip_path = download_file(EXPORT_URL, "DI_export_lka.zip", force=force, timeout=600.0)
     centroids = _ds_centroids(str(zip_path))
 
     with sync_session() as session:
-        scenario = require_scenario(session)
+        scenario = require_scenario(session, man.slug)
         scenario_id = scenario.id
         source = upsert_data_source(
             session,
-            key="desinventar-lka",
-            name="DesInventar Sri Lanka — historical disaster loss database",
+            key=man.desinventar_source_key,
+            name=man.desinventar_source_name,
             url="https://www.desinventar.net/DesInventar/profiletab.jsp?countrycode=lka",
             license="DesInventar (UNDRR) — see database terms",
-            notes="Historical flood/landslide loss records for the seed districts.",
+            notes=f"Historical flood/landslide loss records for the {man.slug} districts.",
         )
         source_id = source.id
 
@@ -125,7 +127,7 @@ def run_desinventar(*, force: bool = False) -> dict[str, int]:
             pass
         if lon is None or lat is None:
             continue
-        if district and district not in SEED_DISTRICT_NAMES:
+        if district and district not in district_names:
             continue
 
         deaths, affected = _to_int(card["muertos"]), _to_int(card["afectados"])

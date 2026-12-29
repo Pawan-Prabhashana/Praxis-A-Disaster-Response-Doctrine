@@ -12,16 +12,19 @@ from sqlalchemy import text
 
 from app.core.logging import get_logger
 from app.db.sync_session import sync_engine, sync_session
+from app.etl import seed_manifest as m
 from app.etl.provenance import upsert_data_source
 from app.ingest.scenario import require_scenario
 
 _log = get_logger("praxis.ingest.closures")
 
 
-def run_closures() -> dict[str, int]:
-    """Create synthetic road closures where roads meet the flood extent."""
+def run_closures(slug: str | None = None) -> dict[str, int]:
+    """Create synthetic road closures where roads meet a scenario's flood extent."""
+    man = m.get_manifest(slug)
+    year = man.event_date.year
     with sync_session() as session:
-        scenario = require_scenario(session)
+        scenario = require_scenario(session, man.slug)
         scenario_id = scenario.id
         source = upsert_data_source(
             session,
@@ -30,7 +33,7 @@ def run_closures() -> dict[str, int]:
             url=None,
             license="synthetic",
             notes=(
-                "Inferred: road segments intersecting the observed 2017 flood extent, marked "
+                "Inferred: road segments intersecting an observed flood extent, marked "
                 "impassable. Not an official closure record — flagged synthetic."
             ),
             is_synthetic=True,
@@ -49,7 +52,7 @@ def run_closures() -> dict[str, int]:
                     (road_segment_id, scenario_id, reason, is_synthetic, source_id,
                      created_at, updated_at)
                 SELECT rs.id, :scid,
-                       'Intersects observed 2017 flood extent — likely impassable (inferred).',
+                       :reason,
                        true, :sid, now(), now()
                 FROM road_segment rs
                 JOIN hazard_layer hl
@@ -58,7 +61,13 @@ def run_closures() -> dict[str, int]:
                 ON CONFLICT (road_segment_id, scenario_id) DO NOTHING
                 """
             ),
-            {"sid": source_id, "scid": scenario_id},
+            {
+                "sid": source_id,
+                "scid": scenario_id,
+                "reason": (
+                    f"Intersects observed {year} flood extent — likely impassable (inferred)."
+                ),
+            },
         )
     _log.info("closures.done", closures=result.rowcount)
     return {"road_closures": int(result.rowcount)}

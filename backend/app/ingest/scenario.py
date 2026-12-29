@@ -1,4 +1,9 @@
-"""Create/refresh the seed scenario and provide scenario lookup helpers."""
+"""Create/refresh a scenario and provide scenario lookup helpers (multi-scenario).
+
+Every helper takes a scenario ``slug`` (defaulting to the registry default), so
+the ETL is genuinely multi-scenario. Scenario config lives in the registry
+(``etl/seed_manifest``); nothing about a specific event is hardcoded here.
+"""
 
 from __future__ import annotations
 
@@ -33,8 +38,8 @@ class Bounds:
     center_lat: float
 
 
-def _seed_district_bounds(session: Session) -> Bounds:
-    """Compute the bbox/centre of the seed districts from loaded admin regions."""
+def _district_bounds(session: Session, pcodes: tuple[str, ...]) -> Bounds:
+    """Compute the bbox/centre of the given districts from loaded admin regions."""
     row = session.execute(
         text(
             """
@@ -47,55 +52,64 @@ def _seed_district_bounds(session: Session) -> Bounds:
             ) t
             """
         ),
-        {"pcodes": list(m.SEED_DISTRICT_PCODES)},
+        {"pcodes": list(pcodes)},
     ).one()
     if row[0] is None:
         raise ScenarioNotReadyError(
-            "Seed district admin regions are not loaded; run `ingest admin` first."
+            "District admin regions are not loaded; run `ingest admin` first."
         )
     return Bounds(*[float(v) for v in row])
 
 
-def get_scenario(session: Session) -> Scenario | None:
-    """Return the seed scenario row, or None if it has not been created."""
-    return session.scalar(select(Scenario).where(Scenario.slug == m.SCENARIO_SLUG))
+def union_bounds(session: Session) -> Bounds:
+    """Bbox/centre covering EVERY scenario's districts — used for the shared OSM
+    load (shelters/roads are global infrastructure, not event-scoped)."""
+    return _district_bounds(session, m.all_district_pcodes())
 
 
-def require_scenario(session: Session) -> Scenario:
-    """Return the seed scenario or fail loudly."""
-    scenario = get_scenario(session)
+def get_scenario(session: Session, slug: str | None = None) -> Scenario | None:
+    """Return the scenario row for ``slug`` (or the default), or None."""
+    man = m.get_manifest(slug)
+    return session.scalar(select(Scenario).where(Scenario.slug == man.slug))
+
+
+def require_scenario(session: Session, slug: str | None = None) -> Scenario:
+    """Return the scenario for ``slug`` or fail loudly."""
+    scenario = get_scenario(session, slug)
     if scenario is None:
+        man = m.get_manifest(slug)
         raise ScenarioNotReadyError(
-            "Seed scenario is not present; run `seed-scenario` (or `ingest admin` "
-            "then the scenario step) first."
+            f"Scenario '{man.slug}' is not present; run `seed-scenario "
+            f"SCENARIO={man.slug}` (or `ingest admin` then the scenario step) first."
         )
     return scenario
 
 
-def ensure_scenario(session: Session) -> Scenario:
-    """Create or update the seed scenario, deriving its extent from admin data."""
-    bounds = _seed_district_bounds(session)
+def ensure_scenario(session: Session, slug: str | None = None) -> Scenario:
+    """Create or update a scenario, deriving its extent from admin data."""
+    man = m.get_manifest(slug)
+    bounds = _district_bounds(session, man.district_pcodes)
     source = upsert_data_source(
         session,
-        key="praxis-seed-manifest",
-        name="Praxis seed scenario (2017 SW monsoon floods)",
-        url="https://data.humdata.org/dataset/priority-index-sri-lanka-floods-may-2017",
+        key=man.seed_source_key,
+        name=man.seed_source_name,
+        url=man.seed_source_url,
         license="Curated from public records (see docs/DATA_SOURCES.md)",
         notes="Real historical event; hazard/impact layers carry their own sources.",
         is_synthetic=False,
     )
 
-    scenario = get_scenario(session)
+    scenario = get_scenario(session, man.slug)
     center = from_shape(Point(bounds.center_lon, bounds.center_lat), srid=4326)
     if scenario is None:
-        scenario = Scenario(slug=m.SCENARIO_SLUG)
+        scenario = Scenario(slug=man.slug)
         session.add(scenario)
 
-    scenario.name = m.SCENARIO_NAME
-    scenario.hazard_type = m.SCENARIO_HAZARD
-    scenario.status = m.SCENARIO_STATUS
-    scenario.event_date = m.SCENARIO_EVENT_DATE
-    scenario.description = m.SCENARIO_DESCRIPTION
+    scenario.name = man.name
+    scenario.hazard_type = man.hazard_type
+    scenario.status = man.status
+    scenario.event_date = man.event_date
+    scenario.description = man.description
     scenario.bbox_min_lon = bounds.min_lon
     scenario.bbox_min_lat = bounds.min_lat
     scenario.bbox_max_lon = bounds.max_lon

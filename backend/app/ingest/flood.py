@@ -16,14 +16,15 @@ from app.models.river import DischargeForecast, RiverPoint
 _log = get_logger("praxis.ingest.flood")
 
 
-def run_discharge() -> dict[str, int]:
-    """Fetch and store ensemble river discharge for the event window. Idempotent."""
+def run_discharge(slug: str | None = None) -> dict[str, int]:
+    """Fetch and store river discharge for a scenario's event window. Idempotent."""
+    man = m.get_manifest(slug)
     with sync_session() as session:
-        scenario = require_scenario(session)
+        scenario = require_scenario(session, man.slug)
         scenario_id = scenario.id
         source = upsert_data_source(
             session,
-            key="openmeteo-glofas",
+            key=man.discharge_source_key,
             name="Open-Meteo Flood API (GloFAS river discharge)",
             url="https://open-meteo.com/en/docs/flood-api",
             license="Open-Meteo (CC BY 4.0); GloFAS / Copernicus Emergency Management Service",
@@ -41,8 +42,10 @@ def run_discharge() -> dict[str, int]:
 
         point_count = 0
         forecast_count = 0
-        for rp in m.RIVER_POINTS:
-            days, grid_lat, grid_lon = fetch_discharge(rp.lat, rp.lon, m.EVENT_START, m.EVENT_END)
+        for rp in man.river_points:
+            days, grid_lat, grid_lon = fetch_discharge(
+                rp.lat, rp.lon, man.event_start, man.event_end
+            )
             river_point = RiverPoint(
                 key=rp.key,
                 name=rp.name,

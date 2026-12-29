@@ -21,7 +21,7 @@ from app.etl.overpass import (
     run_query,
 )
 from app.etl.provenance import upsert_data_source
-from app.ingest.scenario import require_scenario
+from app.ingest.scenario import union_bounds
 
 _log = get_logger("praxis.ingest.osm")
 
@@ -41,15 +41,23 @@ def _cached_query(cache_name: str, query: str, *, force: bool) -> dict:
 
 
 def run_osm(*, force: bool = False) -> dict[str, int]:
-    """Load candidate shelters and roads within the scenario bbox. Idempotent."""
+    """Load candidate shelters and roads within the UNION of all scenario bboxes.
+
+    Shelters and roads are global infrastructure (not event-scoped), so they load
+    once for every registered scenario's area under a single shared source —
+    scoring for any scenario queries this shared set by region. Idempotent.
+    """
     with sync_session() as session:
-        scenario = require_scenario(session)
+        bounds = union_bounds(session)
         bbox = BBox(
-            south=scenario.bbox_min_lat,
-            west=scenario.bbox_min_lon,
-            north=scenario.bbox_max_lat,
-            east=scenario.bbox_max_lon,
+            south=bounds.min_lat,
+            west=bounds.min_lon,
+            north=bounds.max_lat,
+            east=bounds.max_lon,
         )
+        # Cache key encodes the bbox so expanding the scenario set (a larger
+        # union) re-fetches OSM rather than reusing a smaller cached extent.
+        bkey = f"{bbox.south:.2f}_{bbox.west:.2f}_{bbox.north:.2f}_{bbox.east:.2f}"
         shelter_source = upsert_data_source(
             session,
             key="osm-shelters",
@@ -70,7 +78,7 @@ def run_osm(*, force: bool = False) -> dict[str, int]:
 
     # --- Shelters ---------------------------------------------------------
     shelter_payload = _cached_query(
-        "overpass_shelters.json", amenity_query(bbox, SHELTER_AMENITIES), force=force
+        f"overpass_shelters_{bkey}.json", amenity_query(bbox, SHELTER_AMENITIES), force=force
     )
     amenities = parse_amenities(shelter_payload)
     shelters = gpd.GeoDataFrame(
@@ -91,7 +99,7 @@ def run_osm(*, force: bool = False) -> dict[str, int]:
 
     # --- Roads ------------------------------------------------------------
     road_payload = _cached_query(
-        "overpass_roads.json", highway_query(bbox, ROAD_CLASSES), force=force
+        f"overpass_roads_{bkey}.json", highway_query(bbox, ROAD_CLASSES), force=force
     )
     highways = parse_highways(road_payload)
     roads = gpd.GeoDataFrame(

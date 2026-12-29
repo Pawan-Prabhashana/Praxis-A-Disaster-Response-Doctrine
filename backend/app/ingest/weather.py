@@ -18,13 +18,14 @@ from app.models.weather import WeatherReading
 _log = get_logger("praxis.ingest.weather")
 
 
-def run_weather() -> dict[str, int]:
+def run_weather(slug: str | None = None) -> dict[str, int]:
     """Fetch and store daily rainfall/temperature/wind for the event window."""
+    man = m.get_manifest(slug)
     with sync_session() as session:
-        require_scenario(session)
+        require_scenario(session, man.slug)
         source = upsert_data_source(
             session,
-            key="openmeteo-weather",
+            key=man.weather_source_key,
             name="Open-Meteo Weather API (ERA5 archive)",
             url="https://open-meteo.com/en/docs",
             license="Open-Meteo (CC BY 4.0); ERA5 / Copernicus Climate Change Service",
@@ -35,8 +36,8 @@ def run_weather() -> dict[str, int]:
         session.flush()
 
         rows = 0
-        for wp in m.WEATHER_POINTS:
-            days = fetch_weather(wp.lat, wp.lon, m.EVENT_START, m.EVENT_END)
+        for wp in man.weather_points:
+            days = fetch_weather(wp.lat, wp.lon, man.event_start, man.event_end)
             geom = from_shape(Point(wp.lon, wp.lat), srid=4326)
             for day in days:
                 session.add(

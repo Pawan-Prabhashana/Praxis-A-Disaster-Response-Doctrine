@@ -32,8 +32,9 @@ def _load_level(zip_path: str, level: int, source_id: int) -> gpd.GeoDataFrame:
     """Build a normalised admin GeoDataFrame for one COD-AB level."""
     raw = gpd.read_file(f"/vsizip/{zip_path}/lka_admin{level}.shp")
     if level == _MAX_LEVEL:
-        # GN divisions only for the seed districts (keeps the load focused).
-        raw = raw[raw["adm2_pcode"].isin(m.SEED_DISTRICT_PCODES)]
+        # GN divisions only for the districts any scenario needs (keeps the load
+        # focused while covering every registered scenario).
+        raw = raw[raw["adm2_pcode"].isin(m.all_district_pcodes())]
 
     pcode = raw[f"adm{level}_pcode"].map(normalize_pcode)
     name_en = _clean_str(raw[f"adm{level}_name"])
@@ -106,7 +107,7 @@ def run_admin(*, force: bool = False) -> dict[str, int]:
             name=ab.title,
             url=f"https://data.humdata.org/dataset/{COD_AB_DATASET}",
             license=ab.license,
-            notes="COD-AB admin boundaries; GN divisions (adm4) scoped to seed districts.",
+            notes="COD-AB admin boundaries; GN divisions (adm4) scoped to scenario districts.",
         )
         source_id = source.id
 
