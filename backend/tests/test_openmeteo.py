@@ -8,10 +8,8 @@ import httpx
 import respx
 
 from app.etl.openmeteo import (
-    ARCHIVE_API,
     FLOOD_API,
     fetch_discharge,
-    fetch_weather,
     parse_current,
     parse_flood,
     parse_weather,
@@ -136,10 +134,3 @@ def test_fetch_discharge_uses_flood_api() -> None:
     assert lat == 6.7
     assert lon == 80.4
     assert days[1].mean == 330.0
-
-
-@respx.mock
-def test_fetch_weather_uses_archive_for_historical_range() -> None:
-    respx.get(ARCHIVE_API).mock(return_value=httpx.Response(200, json=_WEATHER))
-    days = fetch_weather(6.706, 80.384, date(2017, 5, 25), date(2017, 5, 26))
-    assert days[1].precipitation_mm == 88.1

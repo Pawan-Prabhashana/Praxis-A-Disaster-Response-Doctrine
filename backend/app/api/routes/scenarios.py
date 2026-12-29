@@ -17,6 +17,7 @@ from app.schemas.scenario import (
     LonLat,
     ScenarioDetail,
     ScenarioListItem,
+    ScenarioSummary,
     SourceInfo,
 )
 from app.services.conditions.live import (
@@ -109,10 +110,35 @@ async def get_scenario(scenario: ScenarioDep, session: SessionDep) -> ScenarioDe
                     (SELECT count(*) FROM shelter) AS shelters,
                     (SELECT count(*) FROM road_segment) AS roads,
                     (SELECT count(*) FROM road_closure WHERE scenario_id = :sid) AS road_closures,
-                    (SELECT count(*) FROM river_point) AS river_points,
+                    (SELECT count(DISTINCT river_point_id) FROM discharge_forecast
+                       WHERE scenario_id = :sid) AS river_points,
                     (SELECT count(*) FROM discharge_forecast
-                       WHERE scenario_id = :sid) AS discharge_forecasts,
-                    (SELECT count(*) FROM weather_reading) AS weather_readings
+                       WHERE scenario_id = :sid) AS discharge_forecasts
+                """
+            ),
+            {"sid": scenario.id},
+        )
+    ).one()
+
+    summary = (
+        await session.execute(
+            text(
+                """
+                SELECT count(*) AS districts,
+                       COALESCE(sum(a.population), 0) AS population,
+                       COALESCE(sum(e.exposed_population), 0) AS flood_exposed,
+                       COALESCE(sum(e.landslide_prone_population * e.landslide_probability), 0)
+                           AS landslide_exposed,
+                       COALESCE(sum(e.flooded_km2), 0) AS flooded_km2,
+                       (SELECT sum(deaths) FROM district_outcome WHERE scenario_id = :sid)
+                           AS deaths,
+                       (SELECT sum(missing) FROM district_outcome WHERE scenario_id = :sid)
+                           AS missing,
+                       (SELECT sum(affected) FROM district_outcome WHERE scenario_id = :sid)
+                           AS affected
+                FROM district_exposure e
+                JOIN admin_region a ON a.pcode = e.district_pcode
+                WHERE e.scenario_id = :sid
                 """
             ),
             {"sid": scenario.id},
@@ -146,6 +172,16 @@ async def get_scenario(scenario: ScenarioDep, session: SessionDep) -> ScenarioDe
         bbox=bbox,
         center=center,
         layers=dict(counts._mapping),
+        summary=ScenarioSummary(
+            districts=summary.districts,
+            population=summary.population,
+            flood_exposed=round(summary.flood_exposed),
+            landslide_exposed=round(summary.landslide_exposed),
+            flooded_km2=round(summary.flooded_km2, 1),
+            deaths=summary.deaths,
+            missing=summary.missing,
+            affected=summary.affected,
+        ),
         sources=[SourceInfo(**r._mapping) for r in sources],
     )
 
@@ -154,12 +190,12 @@ async def get_scenario(scenario: ScenarioDep, session: SessionDep) -> ScenarioDe
 async def admin_regions(
     scenario: ScenarioDep,
     session: SessionDep,
-    level: int = Query(2, ge=0, le=4, description="COD-AB level (0 country … 4 GN division)."),
+    level: int = Query(2, ge=0, le=3, description="COD-AB level (0 country … 3 DS division)."),
 ) -> dict[str, Any]:
     inner = """
         SELECT jsonb_build_object(
             'type', 'Feature',
-            'geometry', ST_AsGeoJSON(ST_SimplifyPreserveTopology(a.geom, :tol))::jsonb,
+            'geometry', ST_AsGeoJSON(ST_SimplifyPreserveTopology(a.geom, :tol), 5)::jsonb,
             'properties', jsonb_build_object(
                 'id', a.id, 'pcode', a.pcode, 'level', a.level,
                 'name_en', a.name_en, 'name_si', a.name_si, 'name_ta', a.name_ta,
@@ -169,7 +205,10 @@ async def admin_regions(
         FROM admin_region a
         JOIN data_source ds ON ds.id = a.source_id
         WHERE a.level = :level
-          AND a.geom && ST_MakeEnvelope(:minx, :miny, :maxx, :maxy, 4326)
+          AND (:level < 2 OR EXISTS (
+              SELECT 1 FROM district_exposure e
+              WHERE e.scenario_id = :sid AND e.district_pcode IN (a.pcode, a.parent_pcode)
+          ))
     """
     return await feature_collection(
         session,
@@ -177,10 +216,7 @@ async def admin_regions(
         {
             "tol": _ADMIN_TOLERANCE.get(level, 0.003),
             "level": level,
-            "minx": scenario.bbox[0],
-            "miny": scenario.bbox[1],
-            "maxx": scenario.bbox[2],
-            "maxy": scenario.bbox[3],
+            "sid": scenario.id,
         },
     )
 
@@ -194,7 +230,7 @@ async def hazard_layers(
     inner = """
         SELECT jsonb_build_object(
             'type', 'Feature',
-            'geometry', ST_AsGeoJSON(ST_SimplifyPreserveTopology(h.geom, :tol))::jsonb,
+            'geometry', ST_AsGeoJSON(ST_SimplifyPreserveTopology(h.geom, :tol), 5)::jsonb,
             'properties', jsonb_build_object(
                 'id', h.id, 'layer_type', h.layer_type, 'name', h.name,
                 'severity_class', h.severity_class, 'severity_label', h.severity_label,
@@ -216,7 +252,7 @@ async def shelters(scenario: ScenarioDep, session: SessionDep) -> dict[str, Any]
     inner = """
         SELECT jsonb_build_object(
             'type', 'Feature',
-            'geometry', ST_AsGeoJSON(s.geom)::jsonb,
+            'geometry', ST_AsGeoJSON(s.geom, 5)::jsonb,
             'properties', jsonb_build_object(
                 'id', s.id, 'name', s.name, 'kind', s.kind, 'capacity', s.capacity,
                 'is_synthetic', s.is_synthetic, 'source', ds.name,
@@ -244,7 +280,7 @@ async def incidents(scenario: ScenarioDep, session: SessionDep) -> dict[str, Any
     inner = """
         SELECT jsonb_build_object(
             'type', 'Feature',
-            'geometry', ST_AsGeoJSON(i.geom)::jsonb,
+            'geometry', ST_AsGeoJSON(i.geom, 5)::jsonb,
             'properties', jsonb_build_object(
                 'id', i.id, 'type', i.type, 'severity', i.severity,
                 'occurred_at', i.occurred_at, 'description', i.description,
@@ -267,7 +303,7 @@ async def roads(
     inner = """
         SELECT jsonb_build_object(
             'type', 'Feature',
-            'geometry', ST_AsGeoJSON(ST_SimplifyPreserveTopology(r.geom, :tol))::jsonb,
+            'geometry', ST_AsGeoJSON(ST_SimplifyPreserveTopology(r.geom, :tol), 5)::jsonb,
             'properties', jsonb_build_object(
                 'id', r.id, 'name', r.name, 'road_class', r.road_class,
                 'closed', (rc.id IS NOT NULL),
@@ -306,7 +342,7 @@ async def rivers(scenario: ScenarioDep, session: SessionDep) -> dict[str, Any]:
     inner = """
         SELECT jsonb_build_object(
             'type', 'Feature',
-            'geometry', ST_AsGeoJSON(rp.geom)::jsonb,
+            'geometry', ST_AsGeoJSON(rp.geom, 5)::jsonb,
             'properties', jsonb_build_object(
                 'id', rp.id, 'key', rp.key, 'name', rp.name,
                 'river_name', rp.river_name,
@@ -315,8 +351,12 @@ async def rivers(scenario: ScenarioDep, session: SessionDep) -> dict[str, Any]:
         ) AS feature
         FROM river_point rp
         JOIN data_source ds ON ds.id = rp.source_id
+        WHERE EXISTS (
+            SELECT 1 FROM discharge_forecast df
+            WHERE df.river_point_id = rp.id AND df.scenario_id = :sid
+        )
     """
-    return await feature_collection(session, inner, {})
+    return await feature_collection(session, inner, {"sid": scenario.id})
 
 
 @router.get("/{slug}/discharge", response_model=DischargeResponse, summary="River discharge")

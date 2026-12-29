@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from app.db.session import engine
 from app.db.sync_session import sync_engine
+from app.etl.seed_manifest import DEFAULT_SLUG
 from app.main import app
 
 pytestmark = pytest.mark.integration
@@ -36,9 +37,10 @@ async def client(postgis: None) -> AsyncGenerator[AsyncClient, None]:
 
 
 async def _slug(client: AsyncClient) -> str:
-    scenarios = (await client.get("/api/v1/scenarios")).json()
-    assert scenarios, "Seed scenario missing; run `just data-load`."
-    return scenarios[0]["slug"]
+    listed = {s["slug"] for s in (await client.get("/api/v1/scenarios")).json()}
+    if DEFAULT_SLUG not in listed:
+        pytest.skip("2017 scenario not loaded; run `just data-load`.")
+    return DEFAULT_SLUG
 
 
 async def test_uncertainty_defaults_carry_class_and_basis(client: AsyncClient) -> None:
@@ -48,6 +50,7 @@ async def test_uncertainty_defaults_carry_class_and_basis(client: AsyncClient) -
     assert keys == {
         "displacement_rate",
         "at_risk_population",
+        "landslide_risk",
         "resource_effectiveness",
         "shelter_capacity",
         "closure_realization",

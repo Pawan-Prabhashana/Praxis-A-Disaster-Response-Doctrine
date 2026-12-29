@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from app.api.router import api_router
 from app.api.routes import health
@@ -43,12 +44,12 @@ async def _warm_scoring_cache(log) -> None:
         from sqlalchemy import text
 
         from app.db.session import SessionLocal
-        from app.services.scoring.gather import _region_facts
+        from app.services.scoring.gather import scenario_facts
 
         async with SessionLocal() as session:
             ids = (await session.execute(text("SELECT id FROM scenario"))).scalars().all()
             for scenario_id in ids:
-                await _region_facts(session, int(scenario_id))
+                await scenario_facts(session, int(scenario_id))
         log.info("scoring.cache_warmed", scenarios=len(ids))
     except Exception as exc:
         log.warning("scoring.cache_warm_failed", error=str(exc))
@@ -76,6 +77,8 @@ def create_app() -> FastAPI:
         expose_headers=["X-Request-ID"],
     )
     app.add_middleware(RequestContextMiddleware)
+    # GeoJSON layers run to several megabytes and compress about 5:1.
+    app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=5)
 
     # System routes: /health at the root, everything else under /api/v1.
     app.include_router(health.router)

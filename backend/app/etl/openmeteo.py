@@ -19,6 +19,7 @@ from app.etl.http import fetch_json
 FLOOD_API = "https://flood-api.open-meteo.com/v1/flood"
 WEATHER_API = "https://api.open-meteo.com/v1/forecast"
 ARCHIVE_API = "https://archive-api.open-meteo.com/v1/archive"
+ENSEMBLE_API = "https://ensemble-api.open-meteo.com/v1/ensemble"
 
 _DISCHARGE_VARS = [
     "river_discharge",
@@ -188,28 +189,3 @@ def fetch_discharge(
         },
     )
     return parse_flood(payload), payload.get("latitude", lat), payload.get("longitude", lon)
-
-
-def fetch_weather(lat: float, lon: float, start: date, end: date) -> list[WeatherDay]:
-    """Fetch daily weather for a point/date range.
-
-    Uses the archive endpoint for past ranges (the forecast endpoint only serves
-    a recent window) and the forecast endpoint otherwise.
-    """
-    from datetime import UTC, datetime
-
-    is_historical = end < datetime.now(UTC).date()
-    url = ARCHIVE_API if is_historical else WEATHER_API
-    payload = fetch_json(
-        url,
-        params={
-            "latitude": lat,
-            "longitude": lon,
-            "daily": "precipitation_sum,temperature_2m_mean,wind_speed_10m_max",
-            "wind_speed_unit": "ms",
-            "start_date": start.isoformat(),
-            "end_date": end.isoformat(),
-            "timezone": "auto",
-        },
-    )
-    return parse_weather(payload)

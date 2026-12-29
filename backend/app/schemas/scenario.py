@@ -43,6 +43,20 @@ class LonLat(BaseModel):
     lat: float
 
 
+class ScenarioSummary(BaseModel):
+    """Headline figures over the scenario's districts."""
+
+    districts: int
+    population: int
+    flood_exposed: int
+    landslide_exposed: int
+    flooded_km2: float
+    # Recorded losses; null when no loss source covers the event.
+    deaths: int | None
+    missing: int | None
+    affected: int | None
+
+
 class ScenarioDetail(BaseModel):
     """Full scenario detail: identity, extent, layer availability, provenance."""
 
@@ -55,5 +69,6 @@ class ScenarioDetail(BaseModel):
     description: str | None
     bbox: BBox | None
     center: LonLat | None
+    summary: ScenarioSummary
     layers: dict[str, int] = Field(description="Row counts of layers available for this scenario.")
     sources: list[SourceInfo] = Field(description="Provenance for the scenario's data.")

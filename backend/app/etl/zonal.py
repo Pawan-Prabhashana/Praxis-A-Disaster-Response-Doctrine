@@ -62,9 +62,7 @@ def summarize_terrain(dem: np.ndarray, px_m: float, py_m: float) -> TerrainStats
     slope = slope_degrees(dem, px_m, py_m)
     slp = _finite(slope)
     if slp.size == 0:
-        return TerrainStats(
-            float(elev.mean()), float(np.percentile(elev, 90)), None, None, None
-        )
+        return TerrainStats(float(elev.mean()), float(np.percentile(elev, 90)), None, None, None)
     return TerrainStats(
         elev_mean_m=float(elev.mean()),
         elev_p90_m=float(np.percentile(elev, 90)),

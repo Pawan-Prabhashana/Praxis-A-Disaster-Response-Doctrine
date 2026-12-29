@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from app.db.session import engine
 from app.db.sync_session import sync_engine
+from app.etl.seed_manifest import DEFAULT_SLUG
 from app.main import app
 
 pytestmark = pytest.mark.integration
@@ -38,9 +39,10 @@ async def client(postgis: None) -> AsyncGenerator[AsyncClient, None]:
 
 
 async def _slug(client: AsyncClient) -> str:
-    scenarios = (await client.get("/api/v1/scenarios")).json()
-    assert scenarios, "Seed scenario missing; run `just data-load`."
-    return scenarios[0]["slug"]
+    listed = {s["slug"] for s in (await client.get("/api/v1/scenarios")).json()}
+    if DEFAULT_SLUG not in listed:
+        pytest.skip("2017 scenario not loaded; run `just data-load`.")
+    return DEFAULT_SLUG
 
 
 async def test_defaults_are_data_driven(client: AsyncClient) -> None:
@@ -68,7 +70,7 @@ async def test_preview_score_is_transparent_and_flagged(client: AsyncClient) -> 
         "resource_adequacy",
     }
     assert by_key["accessibility"]["provenance"] == "synthetic"
-    assert by_key["population_coverage"]["provenance"] == "real"
+    assert by_key["population_coverage"]["provenance"] == "modelled"
     assert result["uses_synthetic_data"] is True
     # raw inputs are present for defensibility
     assert "total_at_risk" in result["totals"]

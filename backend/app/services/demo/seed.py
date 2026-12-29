@@ -1,137 +1,164 @@
-"""Reproducible demo seeding.
+"""Seed two comparable playbooks per scenario, with stress runs and reviews.
 
-Guarantees the two showcase playbooks exist with a stored, fixed-seed stress run
-so the two signature demo moments are reproducible on stage every time:
+Both plans get the same budget. One ranks districts by flood exposure alone, the
+usual planning basis; the other by flood exposure plus modelled landslide risk.
+Where losses were recorded, Learn can then show which plan pointed at the
+districts that were really hit. Nothing is tuned to an outcome: both plans come
+from the same rule and differ only in the ranking.
 
-  * the **robustness reversal** — "Wide coverage" wins the deterministic score
-    but "Focused & resourced" is the robust choice; and
-  * the after-action **inverted alignment** — the wide strategy under-prioritises
-    Ratnapura, which recorded the most 2017 deaths.
-
-Idempotent: playbooks are upserted by name and a stress run is only created when
-one with the fixed seed does not already exist. Requires the base seed data
-(`just data-load`).
+Idempotent: playbooks are matched by name and refreshed in place.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
 from app.db.session import SessionLocal
+from app.models.after_action import AfterAction
 from app.models.playbook import Playbook
 from app.models.stress_run import StressRun
-from app.schemas.playbook import AccessPolicy, EvacuationPolicy, LeverSet, ResourcePosture
+from app.schemas.playbook import LeverSet, ResourcePosture
+from app.services.after_action.analysis import build_after_action
+from app.services.after_action.gather import (
+    event_year_for,
+    predictions_from_inputs,
+    recorded_outcomes,
+)
+from app.services.after_action.lessons import generate_lessons
 from app.services.scoring.core import score
-from app.services.scoring.gather import gather_scoring_inputs, shelters_in_regions
+from app.services.scoring.gather import (
+    RegionFact,
+    ScenarioFacts,
+    build_inputs,
+    choose_shelters,
+    scenario_facts,
+)
 from app.services.scoring.stress import run_stress_test
 from app.services.scoring.uncertainty import default_uncertainty_config
 
-# The showcase strategies. Both prioritise Western/Sabaragamuwa districts and
-# carry the same resources; the wide plan spreads them across five districts,
-# the focused plan concentrates on two (so its resources over-cover — robust).
-_SHELTER_LIMIT = 320
-_STRESS_SEED = 424242  # fixed so the reversal reproduces byte-for-byte
-_N_ITERATIONS = 1000
+_DISTRICTS = 5
+_SHELTERS = 250
+_TEAMS, _BOATS = 200, 60
+_SEED = 424242
+_ITERATIONS = 2000
 
-_SHOWCASE = (
-    {
-        "name": "Wide coverage",
-        "pcodes": ["LK11", "LK13", "LK32", "LK31", "LK91"],  # Colombo…Ratnapura
-        "teams": 260,
-        "boats": 0,
-    },
-    {
-        "name": "Focused & resourced",
-        "pcodes": ["LK11", "LK13"],  # Colombo + Kalutara
-        "teams": 260,
-        "boats": 0,
-    },
+_PLANS: tuple[tuple[str, str, Callable[[RegionFact], float]], ...] = (
+    (
+        "Flood map only",
+        "Prioritises the districts with the most people inside the flood extent.",
+        lambda r: r.flood_exposed,
+    ),
+    (
+        "Flood and landslide risk",
+        "Prioritises by people in the flood extent plus people on landslide-prone slopes, "
+        "weighted by modelled landslide probability. Same budget as the flood-only plan.",
+        lambda r: r.at_risk,
+    ),
 )
 
 
-async def _upsert(session: AsyncSession, scenario_id: int, spec: dict) -> tuple[int, float]:
-    shelters = await shelters_in_regions(session, pcodes=spec["pcodes"], limit=_SHELTER_LIMIT)
-    levers = LeverSet(
-        priority_region_pcodes=spec["pcodes"],
-        activated_shelter_ids=shelters.ids,
-        evacuation=EvacuationPolicy(),
-        resources=ResourcePosture(response_teams=spec["teams"], boats=spec["boats"]),
-        access=AccessPolicy(),
+def showcase_levers(facts: ScenarioFacts, rank_by: Callable[[RegionFact], float]) -> LeverSet:
+    """The top districts under one ranking, with the shared showcase budget."""
+    ranked = sorted(facts.regions, key=lambda r: (-rank_by(r), r.pcode))
+    pcodes = [r.pcode for r in ranked[:_DISTRICTS]]
+    return LeverSet(
+        priority_region_pcodes=pcodes,
+        activated_shelter_ids=choose_shelters(facts, pcodes, _SHELTERS),
+        resources=ResourcePosture(response_teams=_TEAMS, boats=_BOATS),
     )
-    inputs = await gather_scoring_inputs(session, scenario_id=scenario_id, levers=levers)
-    result = score(inputs)
 
-    existing = (
-        (
-            await session.execute(
-                select(Playbook).where(
-                    Playbook.scenario_id == scenario_id, Playbook.name == spec["name"]
-                )
-            )
+
+async def _upsert_plan(
+    session: AsyncSession, scenario_id: int, slug: str, facts: ScenarioFacts, plan: tuple
+) -> str:
+    name, description, rank_by = plan
+    levers = showcase_levers(facts, rank_by)
+    inputs = build_inputs(facts, levers)
+    result = score(inputs)
+    playbook = (
+        await session.execute(
+            select(Playbook).where(Playbook.scenario_id == scenario_id, Playbook.name == name)
         )
-        .scalars()
-        .first()
-    )
-    if existing is not None:
-        existing.levers = levers.model_dump(mode="json")
-        existing.score_result = result.model_dump(mode="json")
-        pb = existing
-    else:
-        pb = Playbook(
-            scenario_id=scenario_id,
-            name=spec["name"],
-            levers=levers.model_dump(mode="json"),
-            score_result=result.model_dump(mode="json"),
-        )
-        session.add(pb)
+    ).scalar_one_or_none()
+    if playbook is None:
+        playbook = Playbook(scenario_id=scenario_id, name=name)
+        session.add(playbook)
+    playbook.description = description
+    playbook.levers = levers.model_dump(mode="json")
+    playbook.score_result = result.model_dump(mode="json")
     await session.flush()
 
-    # Ensure a fixed-seed stress run exists (idempotent).
-    run = (
-        (
-            await session.execute(
-                select(StressRun).where(
-                    StressRun.playbook_id == pb.id, StressRun.seed == _STRESS_SEED
-                )
-            )
-        )
-        .scalars()
-        .first()
+    # Runs and reviews describe the levers above, so replace rather than keep them.
+    await session.execute(
+        delete(StressRun).where(StressRun.playbook_id == playbook.id, StressRun.seed == _SEED)
     )
-    if run is None:
-        config = default_uncertainty_config()
-        stress = run_stress_test(inputs, config, n_iterations=_N_ITERATIONS, seed=_STRESS_SEED)
+    await session.execute(delete(AfterAction).where(AfterAction.playbook_id == playbook.id))
+    config = default_uncertainty_config()
+    stress = run_stress_test(inputs, config, n_iterations=_ITERATIONS, seed=_SEED)
+    session.add(
+        StressRun(
+            scenario_id=scenario_id,
+            playbook_id=playbook.id,
+            n_iterations=_ITERATIONS,
+            seed=_SEED,
+            config=config.model_dump(mode="json"),
+            result=stress.model_dump(mode="json"),
+        )
+    )
+    summary = f"score {result.overall:.1f}, worst plausible {stress.robustness.worst_plausible:.1f}"
+
+    recorded = await recorded_outcomes(
+        session, scenario_id=scenario_id, region_names={r.pcode: r.name for r in facts.regions}
+    )
+    if recorded.available:
+        year = await event_year_for(session, scenario_id)
+        review = build_after_action(
+            slug,
+            name,
+            year,
+            predictions_from_inputs(inputs),
+            recorded.districts,
+            recorded.source or "unknown",
+        )
+        lessons = await generate_lessons(review, Settings(llm_enabled=False))
         session.add(
-            StressRun(
+            AfterAction(
                 scenario_id=scenario_id,
-                playbook_id=pb.id,
-                n_iterations=_N_ITERATIONS,
-                seed=_STRESS_SEED,
-                config=config.model_dump(mode="json"),
-                result=stress.model_dump(mode="json"),
+                playbook_id=playbook.id,
+                event_year=year,
+                generator=lessons.generator,
+                model=None,
+                result=review.model_dump(mode="json"),
+                lessons=lessons.model_dump(mode="json"),
             )
         )
-    return pb.id, result.overall
+        summary += f", {review.strategy_impact.impact_captured_pct}% of recorded impact covered"
+    return summary
 
 
-async def _run() -> list[tuple[str, int, float]]:
+async def _run() -> dict[str, str]:
+    out: dict[str, str] = {}
     async with SessionLocal() as session:
-        row = (await session.execute(text("SELECT id FROM scenario ORDER BY id LIMIT 1"))).first()
-        if row is None:
-            raise RuntimeError("No scenario found. Run `just data-load` first.")
-        scenario_id = int(row[0])
-        out: list[tuple[str, int, float]] = []
-        for spec in _SHOWCASE:
-            pb_id, overall = await _upsert(session, scenario_id, spec)
-            out.append((spec["name"], pb_id, overall))
+        rows = (await session.execute(text("SELECT id, slug FROM scenario ORDER BY id"))).all()
+        for scenario_id, slug in rows:
+            facts = await scenario_facts(session, scenario_id)
+            if not facts.regions:
+                continue
+            for plan in _PLANS:
+                out[f"{slug} / {plan[0]}"] = await _upsert_plan(
+                    session, scenario_id, slug, facts, plan
+                )
+        if not out:
+            raise RuntimeError("No scenario is loaded. Run `just data-load-all` first.")
         await session.commit()
-        return out
+    return out
 
 
 def seed_demo() -> dict[str, str]:
-    """Create/refresh the showcase playbooks + stress runs; return a summary."""
-    results = asyncio.run(_run())
-    return {name: f"id={pb_id} point={overall:.1f}" for name, pb_id, overall in results}
+    """Create or refresh the showcase playbooks; return a summary per plan."""
+    return asyncio.run(_run())

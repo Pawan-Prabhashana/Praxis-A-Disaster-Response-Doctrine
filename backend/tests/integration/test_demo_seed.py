@@ -1,7 +1,7 @@
 """Demo-seed integration test (requires live PostGIS + loaded seed data).
 
-Verifies the showcase seeding is idempotent and reproduces the robustness
-reversal (wide plan wins the point score; focused plan is more robust).
+The seeding must be repeatable, and on Cyclone Ditwah the plan that counts
+landslide risk must cover clearly more of the recorded impact.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from sqlalchemy import text
 
 from app.db.session import engine
 from app.db.sync_session import sync_engine
-from app.services.demo.seed import _STRESS_SEED, _run
+from app.services.demo.seed import _PLANS, _SEED, _run
 
 pytestmark = pytest.mark.integration
 
@@ -30,40 +30,29 @@ def postgis() -> Iterator[None]:
     yield
 
 
-async def test_demo_seed_idempotent_and_reversal(postgis: None) -> None:
+async def test_demo_seed_is_idempotent_and_shows_the_blind_spot(postgis: None) -> None:
     first = await _run()
-    names = {name for name, _, _ in first}
-    assert names == {"Wide coverage", "Focused & resourced"}
-
-    # Idempotent: a second run creates no duplicate playbooks or stress runs.
-    await _run()
+    assert await _run() == first
     with sync_engine.connect() as conn:
-        pb_count = conn.execute(
-            text(
-                "SELECT count(*) FROM playbook WHERE name IN "
-                "('Wide coverage', 'Focused & resourced')"
-            )
-        ).scalar()
-        assert pb_count == 2
-        # The robustness reversal: the focused plan's worst-plausible (p05) is
-        # higher than the wide plan's, even though the wide plan scores higher.
         rows = conn.execute(
             text(
                 """
-                SELECT p.name,
-                       (sr.result->>'point_overall')::float AS point,
-                       (sr.result->'robustness'->>'worst_plausible')::float AS p05
-                FROM stress_run sr JOIN playbook p ON p.id = sr.playbook_id
-                WHERE sr.seed = :seed
-                  AND p.name IN ('Wide coverage', 'Focused & resourced')
+                SELECT s.slug, p.name, count(DISTINCT r.id) AS runs,
+                       max((a.result->'strategy_impact'->>'impact_captured_pct')::int) AS captured
+                FROM playbook p
+                JOIN scenario s ON s.id = p.scenario_id
+                LEFT JOIN stress_run r ON r.playbook_id = p.id AND r.seed = :seed
+                LEFT JOIN after_action a ON a.playbook_id = p.id
+                WHERE p.name = ANY(:names)
+                GROUP BY s.slug, p.name
                 """
             ),
-            {"seed": _STRESS_SEED},
+            {"seed": _SEED, "names": [plan[0] for plan in _PLANS]},
         ).all()
-    by_name = {r[0]: (r[1], r[2]) for r in rows}
-    wide_point, wide_p05 = by_name["Wide coverage"]
-    focused_point, focused_p05 = by_name["Focused & resourced"]
-    assert wide_point > focused_point  # wide wins the deterministic score
-    assert focused_p05 > wide_p05  # focused is the robust choice — the reversal
-
+    assert rows
+    assert all(r.runs == 1 for r in rows)
+    captured = {r.name: r.captured for r in rows if r.slug == "2025-nov-cyclone-ditwah"}
+    if captured:
+        # Same budget, different ranking: landslide risk points at the real losses.
+        assert captured["Flood and landslide risk"] > captured["Flood map only"] + 15
     await engine.dispose()

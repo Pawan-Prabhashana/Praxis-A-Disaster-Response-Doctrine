@@ -19,7 +19,9 @@ _TABLES = [
     "road_closure",
     "river_point",
     "discharge_forecast",
-    "weather_reading",
+    "impact_record",
+    "district_exposure",
+    "district_outcome",
 ]
 
 
