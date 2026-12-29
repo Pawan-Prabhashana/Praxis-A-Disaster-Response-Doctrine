@@ -48,6 +48,9 @@ class Scenario(Base, PrimaryKeyMixin, TimestampMixin):
         nullable=False,
     )
     event_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # The window losses, rainfall and discharge are attributed to this event.
+    event_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    event_end: Mapped[date | None] = mapped_column(Date, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     bbox_min_lon: Mapped[float | None] = mapped_column(Float, nullable=True)

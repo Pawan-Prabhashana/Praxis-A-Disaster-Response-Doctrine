@@ -34,5 +34,6 @@ class LayerType(StrEnum):
 
     FLOOD_EXTENT = "flood_extent"
     LANDSLIDE_SUSCEPTIBILITY = "landslide_susceptibility"
+    LANDSLIDE_OBSERVED = "landslide_observed"
     CYCLONE_TRACK = "cyclone_track"
     STORM_SURGE = "storm_surge"

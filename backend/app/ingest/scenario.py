@@ -80,7 +80,7 @@ def require_scenario(session: Session, slug: str | None = None) -> Scenario:
         man = m.get_manifest(slug)
         raise ScenarioNotReadyError(
             f"Scenario '{man.slug}' is not present; run `seed-scenario "
-            f"SCENARIO={man.slug}` (or `ingest admin` then the scenario step) first."
+            f"--scenario {man.slug}` (or `ingest admin` then the scenario step) first."
         )
     return scenario
 
@@ -109,6 +109,8 @@ def ensure_scenario(session: Session, slug: str | None = None) -> Scenario:
     scenario.hazard_type = man.hazard_type
     scenario.status = man.status
     scenario.event_date = man.event_date
+    scenario.event_start = man.event_start
+    scenario.event_end = man.event_end
     scenario.description = man.description
     scenario.bbox_min_lon = bounds.min_lon
     scenario.bbox_min_lat = bounds.min_lat

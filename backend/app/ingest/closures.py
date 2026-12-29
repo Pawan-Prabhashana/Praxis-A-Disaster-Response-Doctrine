@@ -1,73 +1,92 @@
-"""Derive scenario road closures from the observed flood extent.
+"""Derive likely road closures from the observed flood mask.
 
-No open real-time road-closure feed exists for Sri Lanka, so closures are
-INFERRED: road segments intersecting the real 2017 flood extent are marked as
-likely impassable. These are flagged ``is_synthetic=True`` (an inference, not an
-official closure record) with source ``synthetic``.
+No open closure record exists for these events, so a road is marked closed when
+at least ``MIN_FLOODED_M`` of it lies under mapped water. The rule is an
+inference, so every closure is flagged synthetic.
 """
 
 from __future__ import annotations
 
+import geopandas as gpd
+import numpy as np
+import shapely
 from sqlalchemy import text
 
 from app.core.logging import get_logger
 from app.db.sync_session import sync_engine, sync_session
 from app.etl import seed_manifest as m
 from app.etl.provenance import upsert_data_source
+from app.ingest.hazard_flood import flood_parts
 from app.ingest.scenario import require_scenario
 
 _log = get_logger("praxis.ingest.closures")
 
+# Shorter overlaps are mostly mask noise or a bridge crossing its own river.
+MIN_FLOODED_M = 100.0
+_SRI_LANKA_UTM = 32644
+
+
+def flooded_lengths(roads: np.ndarray, parts: np.ndarray) -> np.ndarray:
+    """Metres of each road lying inside the flood polygons (projected inputs)."""
+    tree = shapely.STRtree(parts)
+    road_idx, part_idx = tree.query(roads, predicate="intersects")
+    overlap = shapely.length(shapely.intersection(roads[road_idx], parts[part_idx]))
+    return np.bincount(road_idx, overlap, len(roads))
+
 
 def run_closures(slug: str | None = None) -> dict[str, int]:
-    """Create synthetic road closures where roads meet a scenario's flood extent."""
+    """(Re)create the inferred closures for one scenario."""
     man = m.get_manifest(slug)
-    year = man.event_date.year
     with sync_session() as session:
-        scenario = require_scenario(session, man.slug)
-        scenario_id = scenario.id
-        source = upsert_data_source(
+        scenario_id = require_scenario(session, man.slug).id
+        source_id = upsert_data_source(
             session,
             key="synthetic-closures",
-            name="SYNTHETIC road closures (inferred from flood extent)",
-            url=None,
-            license="synthetic",
-            notes=(
-                "Inferred: road segments intersecting an observed flood extent, marked "
-                "impassable. Not an official closure record — flagged synthetic."
-            ),
+            name="Inferred road closures (roads under the observed flood mask)",
+            license="derived",
+            notes=f"Road segments with at least {MIN_FLOODED_M:.0f} m inside the flood mask. "
+            "Not an official closure record, so flagged synthetic.",
             is_synthetic=True,
-        )
-        source_id = source.id
+        ).id
+
+    roads = gpd.read_postgis(
+        text(
+            """
+            SELECT r.id, r.geom FROM road_segment r
+            WHERE EXISTS (
+                SELECT 1 FROM admin_region a
+                WHERE a.level = 2 AND a.pcode = ANY(:pcodes) AND ST_Intersects(a.geom, r.geom)
+            )
+            """
+        ),
+        sync_engine,
+        params={"pcodes": list(man.district_pcodes)},
+    ).to_crs(_SRI_LANKA_UTM)
+    parts, _ = flood_parts(man.slug)
+    projected = gpd.GeoSeries(parts, crs=4326).to_crs(_SRI_LANKA_UTM).values
+    lengths = flooded_lengths(np.asarray(roads.geometry.values), np.asarray(projected))
+    closed = lengths >= MIN_FLOODED_M
 
     with sync_engine.begin() as conn:
         conn.execute(
-            text("DELETE FROM road_closure WHERE source_id = :sid AND scenario_id = :scid"),
-            {"sid": source_id, "scid": scenario_id},
+            text("DELETE FROM road_closure WHERE scenario_id = :sid"), {"sid": scenario_id}
         )
-        result = conn.execute(
-            text(
-                """
-                INSERT INTO road_closure
-                    (road_segment_id, scenario_id, reason, is_synthetic, source_id,
-                     created_at, updated_at)
-                SELECT rs.id, :scid,
-                       :reason,
-                       true, :sid, now(), now()
-                FROM road_segment rs
-                JOIN hazard_layer hl
-                  ON hl.layer_type = 'flood_extent' AND hl.scenario_id = :scid
-                WHERE ST_Intersects(rs.geom, hl.geom)
-                ON CONFLICT (road_segment_id, scenario_id) DO NOTHING
-                """
-            ),
-            {
-                "sid": source_id,
-                "scid": scenario_id,
-                "reason": (
-                    f"Intersects observed {year} flood extent — likely impassable (inferred)."
+        if closed.any():
+            conn.execute(
+                text(
+                    "INSERT INTO road_closure "
+                    "(road_segment_id, scenario_id, reason, is_synthetic, source_id) "
+                    "VALUES (:road, :sid, :reason, true, :src)"
                 ),
-            },
-        )
-    _log.info("closures.done", closures=result.rowcount)
-    return {"road_closures": int(result.rowcount)}
+                [
+                    {
+                        "road": int(road_id),
+                        "sid": scenario_id,
+                        "reason": f"About {metres:,.0f} m under mapped flood water (inferred).",
+                        "src": source_id,
+                    }
+                    for road_id, metres in zip(roads["id"][closed], lengths[closed], strict=True)
+                ],
+            )
+    _log.info("closures.done", slug=man.slug, closures=int(closed.sum()))
+    return {"road_closures": int(closed.sum())}
