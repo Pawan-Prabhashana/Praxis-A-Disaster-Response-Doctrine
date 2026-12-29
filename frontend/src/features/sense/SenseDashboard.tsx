@@ -102,8 +102,9 @@ export function SenseDashboard() {
   const kpisLoading = adminDistricts.isLoading || incidents.isLoading || roads.isLoading;
 
   const [leftOpen, setLeftOpen] = useState(true);
-  // Context panel starts closed so the map gets full width; it opens on select.
-  const [rightOpen, setRightOpen] = useState(false);
+  // Context panel starts open showing LIVE regional conditions; selecting a
+  // feature swaps it to that feature's detail.
+  const [rightOpen, setRightOpen] = useState(true);
   // Open the context panel automatically when a feature is selected.
   useEffect(() => {
     if (selected) setRightOpen(true);
@@ -143,6 +144,9 @@ export function SenseDashboard() {
               adminLevel={adminLevel}
               onAdminLevel={setAdminLevel}
               sources={detail.data?.sources ?? []}
+              eventYear={
+                detail.data?.event_date ? Number(detail.data.event_date.slice(0, 4)) : null
+              }
             />
           </aside>
         )}

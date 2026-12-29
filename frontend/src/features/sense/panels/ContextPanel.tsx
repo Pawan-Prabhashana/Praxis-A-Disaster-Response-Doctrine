@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDischarge } from "@/features/sense/hooks";
+import { CurrentConditionsPanel } from "@/features/sense/panels/CurrentConditionsPanel";
 import { DischargeChart } from "@/features/sense/panels/DischargeChart";
 import type { SelectedFeature } from "@/features/sense/store";
 import { cn } from "@/lib/utils";
@@ -60,10 +61,29 @@ export function ContextPanel({ selected, slug, onClose }: ContextPanelProps) {
   const { t } = useTranslation();
 
   if (!selected) {
+    // No feature selected → the panel shows LIVE regional conditions, with a
+    // quiet hint that clicking the map opens feature details here instead.
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-        <MousePointerClick className="h-8 w-8 text-muted-foreground/60" aria-hidden />
-        <p className="max-w-[16rem] text-sm text-muted-foreground">{t("sense.detail.empty")}</p>
+      <div className="flex h-full flex-col">
+        <div className="flex items-center justify-between px-4 py-3">
+          <h2 className="text-sm font-semibold text-foreground">{t("sense.live.title")}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t("common.close")}
+            className="rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <Separator />
+        <div className="flex-1 overflow-y-auto p-4">
+          <CurrentConditionsPanel slug={slug} />
+          <div className="mt-4 flex items-center gap-2 rounded-md border border-dashed border-border px-3 py-2 text-2xs text-muted-foreground">
+            <MousePointerClick className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span>{t("sense.detail.empty")}</span>
+          </div>
+        </div>
       </div>
     );
   }

@@ -49,7 +49,10 @@ export function AfterActionView({ aa, bbox }: AfterActionViewProps) {
         <span>{t("learn.framing", { year: result.event_year ?? "—" })}</span>
       </div>
 
-      {/* Alignment headline. */}
+      {/* HEADLINE — per-strategy verdict (differs per playbook). */}
+      <StrategyImpactCallout aa={aa} />
+
+      {/* Model validation (scenario-level; identical for every playbook). */}
       <AlignmentCallout aa={aa} />
 
       {/* Map + assessment. */}
@@ -149,6 +152,32 @@ export function AfterActionView({ aa, bbox }: AfterActionViewProps) {
   );
 }
 
+function StrategyImpactCallout({ aa }: { aa: AfterAction }) {
+  const { t } = useTranslation();
+  const si = aa.result.strategy_impact;
+  const variant = si.missed_high_impact > 0 ? "warn" : "ok";
+  return (
+    <div className="rounded-lg border border-primary/40 bg-primary/5 p-3">
+      <div className="mb-1 flex items-center gap-2">
+        <Target className="h-4 w-4 text-primary" />
+        <h3 className="text-sm font-semibold text-foreground">{t("learn.strategyTitle")}</h3>
+        <Badge variant={variant}>
+          {t("learn.strategyCaptured", { pct: si.impact_captured_pct })}
+        </Badge>
+      </div>
+      <p className="text-sm text-surface-foreground">
+        {t("learn.strategySummary", {
+          name: aa.result.playbook_name,
+          pct: si.impact_captured_pct,
+          top: si.top_impact_prioritised,
+          k: si.top_k,
+          missed: si.missed_high_impact,
+        })}
+      </p>
+    </div>
+  );
+}
+
 function AlignmentCallout({ aa }: { aa: AfterAction }) {
   const { t } = useTranslation();
   const a = aa.result.alignment;
@@ -156,17 +185,18 @@ function AlignmentCallout({ aa }: { aa: AfterAction }) {
   return (
     <div className="rounded-lg border border-border bg-surface-raised p-3">
       <div className="mb-1 flex items-center gap-2">
-        <h3 className="text-sm font-semibold text-foreground">{t("learn.alignmentTitle")}</h3>
+        <h3 className="text-sm font-semibold text-foreground">{t("learn.modelCheckTitle")}</h3>
         <Badge variant={variant}>{t(`learn.alignLabel.${a.label}`)}</Badge>
       </div>
       <p className="text-sm text-surface-foreground">
-        {t("learn.alignmentSummary", {
+        {t("learn.modelCheckSummary", {
           rho: a.spearman,
           overlap: a.top_k_overlap,
           k: a.top_k,
           n: a.n_with_data,
         })}
       </p>
+      <p className="mt-1 text-2xs text-muted-foreground">{t("learn.modelCheckNote")}</p>
     </div>
   );
 }

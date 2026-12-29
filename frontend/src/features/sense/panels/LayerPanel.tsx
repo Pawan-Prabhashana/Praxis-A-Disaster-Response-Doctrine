@@ -80,6 +80,9 @@ interface LayerPanelProps {
   adminLevel: AdminLevel;
   onAdminLevel: (level: AdminLevel) => void;
   sources: SourceInfo[];
+  /** The selected scenario's event year — interpolated into layer notes so no
+   * year is hardcoded in the UI (notes read from scenario data). */
+  eventYear?: number | null;
 }
 
 export function LayerPanel({
@@ -89,8 +92,10 @@ export function LayerPanel({
   adminLevel,
   onAdminLevel,
   sources,
+  eventYear,
 }: LayerPanelProps) {
   const { t } = useTranslation();
+  const year = eventYear ? String(eventYear) : "";
 
   return (
     <div className="flex h-full flex-col">
@@ -127,7 +132,9 @@ export function LayerPanel({
                       {def.synthetic && <Badge variant="warn">sample</Badge>}
                       {def.partialSynthetic && <Badge variant="outline">partial sample</Badge>}
                     </span>
-                    <span className="text-2xs text-muted-foreground">{t(def.noteKey)}</span>
+                    <span className="text-2xs text-muted-foreground">
+                      {t(def.noteKey, { year })}
+                    </span>
                   </span>
                   <span className="ml-1 font-mono text-2xs tabular-nums text-muted-foreground">
                     {count != null ? count.toLocaleString() : "—"}

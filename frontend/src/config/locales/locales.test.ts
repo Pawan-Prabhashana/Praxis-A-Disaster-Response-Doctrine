@@ -51,7 +51,7 @@ describe("locales", () => {
 
   it("actually translates the core surface (si/ta differ from English)", () => {
     // A representative sample that must not be left in English.
-    for (const key of ["nav.sense", "decide.provenance.real", "learn.alignmentTitle"]) {
+    for (const key of ["nav.sense", "decide.provenance.real", "learn.modelCheckTitle"]) {
       expect(get(si, key), `si:${key}`).not.toBe(get(en, key));
       expect(get(ta, key), `ta:${key}`).not.toBe(get(en, key));
     }

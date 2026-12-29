@@ -20,9 +20,14 @@ describe("AfterActionView", () => {
     expect(screen.getAllByText(/not the outcome of executing the plan/i).length).toBeGreaterThan(0);
   });
 
-  it("surfaces the inverted alignment with its label", () => {
+  it("leads with the per-strategy verdict, separate from the scenario-level model check", () => {
     render(<AfterActionView aa={AFTER_ACTION} bbox={null} />);
-    expect(screen.getByText("Prediction alignment")).toBeInTheDocument();
+    // Per-strategy headline (differs per playbook).
+    expect(screen.getByText("This strategy vs. recorded impact")).toBeInTheDocument();
+    expect(screen.getByText("28% of impact covered")).toBeInTheDocument();
+    // Scenario-level model check, honestly labelled as not-per-strategy.
+    expect(screen.getByText("Model check (scenario-level)")).toBeInTheDocument();
+    expect(screen.getAllByText(/identical for every playbook/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/inverted/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/-0\.5/).length).toBeGreaterThan(0);
   });
@@ -42,7 +47,7 @@ describe("AfterActionView", () => {
 
   it("renders the structured lessons with severities", () => {
     render(<AfterActionView aa={AFTER_ACTION} bbox={null} />);
-    expect(screen.getByText("Ratnapura was under-prioritised")).toBeInTheDocument();
+    expect(screen.getByText("Model blind spot: Ratnapura mis-ranked")).toBeInTheDocument();
     expect(screen.getByText("For next time")).toBeInTheDocument();
     expect(screen.getAllByText("crit").length).toBeGreaterThan(0);
   });

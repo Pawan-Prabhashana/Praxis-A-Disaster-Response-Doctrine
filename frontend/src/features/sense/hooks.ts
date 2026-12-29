@@ -82,3 +82,19 @@ export function useDischarge(slug: string | null, riverPointId: number | null) {
     staleTime: LAYER_STALE,
   });
 }
+
+// Live regional conditions refresh on an interval (unlike the static layers).
+const CONDITIONS_STALE = 5 * 60_000;
+
+export function useCurrentConditions(slug: string | null) {
+  return useQuery({
+    queryKey: ["current-conditions", slug],
+    queryFn: () => api.currentConditions(slug as string),
+    enabled: !!slug,
+    staleTime: CONDITIONS_STALE,
+    refetchInterval: CONDITIONS_STALE,
+    refetchOnWindowFocus: true,
+    // Keep the last good reading visible when offline / on a failed refetch.
+    retry: 1,
+  });
+}

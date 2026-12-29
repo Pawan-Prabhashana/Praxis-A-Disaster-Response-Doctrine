@@ -20,7 +20,7 @@ const en = {
     error: "API offline",
   },
   nav: {
-    overview: "Overview",
+    overview: "Home",
     sense: "Sense",
     decide: "Decide",
     act: "Act",
@@ -99,9 +99,9 @@ const en = {
       adminDistrict: "District",
       adminDivision: "DS division",
       flood: "Flood extent",
-      floodNote: "Observed 2017 inundation (UNOSAT/NRC)",
+      floodNote: "Observed {{year}} flood extent (satellite, UNOSAT/NRC)",
       landslide: "Landslide susceptibility",
-      landslideNote: "Sample placeholder — not NBRO data",
+      landslideNote: "NASA susceptibility (real, ~1 km); NBRO where available",
       roads: "Road network",
       roadsNote: "OSM roads; closed segments inferred (sample)",
       shelters: "Candidate shelters",
@@ -109,7 +109,7 @@ const en = {
       incidents: "Historical incidents",
       incidentsNote: "Past flood/landslide records (DesInventar)",
       rivers: "River gauge points",
-      riversNote: "GloFAS ensemble discharge",
+      riversNote: "GloFAS river discharge ({{year}} reanalysis — deterministic)",
     },
     kpi: {
       districts: "Districts",
@@ -147,6 +147,26 @@ const en = {
       station: "Station",
       discharge: "River discharge (m³/s)",
       dischargeError: "Could not load discharge data.",
+    },
+    live: {
+      title: "Live conditions",
+      badge: "Live",
+      stale: "Stale",
+      offline: "Offline",
+      disclaimer:
+        "Current regional weather for context — this is live weather in the scenario area, not the historical event and not an official disaster alert.",
+      location: "Sample point",
+      temperature: "Temperature",
+      rainNow: "Rain now",
+      wind: "Wind",
+      currentDischarge: "River now",
+      rainOutlook: "Rain outlook",
+      dischargeOutlook: "River discharge outlook",
+      updated: "Updated",
+      source: "Source",
+      staleNote: "Showing the last successful reading — conditions may have changed.",
+      offlineNote: "You're offline — this reading is cached and may be out of date.",
+      error: "Live conditions are unavailable right now.",
     },
   },
   decide: {
@@ -300,11 +320,22 @@ const en = {
     regenerate: "Re-run after-action",
     generateError: "After-action failed. Please try again.",
     emptyState: "Run an after-action review to compare predicted vs. recorded impact.",
+    noOutcomes: {
+      title: "No recorded outcomes for this event yet",
+      body: "The DesInventar loss record ends in 2019, so this event has no recorded per-district impact to compare a strategy against.",
+      hint: "Outcome intake from situation reports arrives in a later phase. Sense, Decide and Act still work on this scenario's real data.",
+    },
     framing:
-      "Predicted vs. recorded: the strategy's Praxis at-risk ranking compared against the actual recorded {{year}} impact (DesInventar historical baseline) — not the outcome of executing the plan.",
-    alignmentTitle: "Prediction alignment",
-    alignmentSummary:
-      "The strategy's at-risk ranking correlates with recorded impact at Spearman {{rho}}; {{overlap}} of the top {{k}} hardest-hit districts (of {{n}} with recorded data) were in its predicted top {{k}}.",
+      "Predicted vs. recorded: this strategy's coverage and Praxis's at-risk model, compared against the actual recorded {{year}} impact (DesInventar historical baseline) — not the outcome of executing the plan.",
+    strategyTitle: "This strategy vs. recorded impact",
+    strategyCaptured: "{{pct}}% of impact covered",
+    strategySummary:
+      "“{{name}}” prioritised districts accounting for {{pct}}% of the recorded impact, covering {{top}} of the {{k}} hardest-hit districts and missing {{missed}} with recorded impact.",
+    modelCheckTitle: "Model check (scenario-level)",
+    modelCheckSummary:
+      "Praxis's at-risk model (flood exposure) correlates with recorded impact at Spearman {{rho}}; {{overlap}} of the top {{k}} hardest-hit districts (of {{n}} with recorded data) were in the model's top {{k}}.",
+    modelCheckNote:
+      "This validates the at-risk model, not this strategy — it is identical for every playbook.",
     alignLabel: {
       strong: "strong",
       moderate: "moderate",

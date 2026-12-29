@@ -51,7 +51,7 @@ export const LAYER_DEFS: readonly LayerDef[] = [
     labelKey: "sense.layers.landslide",
     noteKey: "sense.layers.landslideNote",
     defaultVisible: false,
-    synthetic: true,
+    synthetic: false,
     partialSynthetic: false,
   },
   {

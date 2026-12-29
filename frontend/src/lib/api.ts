@@ -169,6 +169,51 @@ export interface DischargeResponse {
   points: RiverPointDischarge[];
 }
 
+// --- Live current conditions (Open-Meteo, regional; NOT the historic event) -
+export interface ConditionsLocation {
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+export interface RainForecastDay {
+  date: string;
+  precipitation_mm: number | null;
+}
+
+export interface DischargeOutlookDay {
+  date: string;
+  discharge_m3s: number | null;
+}
+
+export interface DischargeOutlook {
+  river_name: string;
+  point_name: string;
+  lat: number;
+  lon: number;
+  current_m3s: number | null;
+  series: DischargeOutlookDay[];
+}
+
+/** Live regional conditions. `stale` = last-known served because a live fetch failed. */
+export interface CurrentConditions {
+  scenario_slug: string;
+  is_live: boolean;
+  stale: boolean;
+  fetched_at: string;
+  source: string;
+  source_url: string;
+  disclaimer: string;
+  stale_reason: string | null;
+  location: ConditionsLocation;
+  observed_at: string | null;
+  temperature_c: number | null;
+  precipitation_mm: number | null;
+  wind_speed_ms: number | null;
+  rain_forecast: RainForecastDay[];
+  discharge: DischargeOutlook | null;
+}
+
 /** Error raised for non-2xx responses or transport/timeout failures. */
 export class ApiError extends Error {
   readonly status: number;
@@ -539,6 +584,12 @@ export interface AlignmentMeasure {
   n_districts: number;
   n_with_data: number;
 }
+export interface StrategyImpact {
+  impact_captured_pct: number;
+  top_k: number;
+  top_impact_prioritised: number;
+  missed_high_impact: number;
+}
 export interface Lesson {
   key: string;
   severity: LessonSeverity;
@@ -552,6 +603,7 @@ export interface AfterActionResult {
   event_year: number | null;
   districts: DistrictComparison[];
   alignment: AlignmentMeasure;
+  strategy_impact: StrategyImpact;
   blind_spots: DistrictComparison[];
   worst_under_prioritised: DistrictComparison | null;
   totals: Record<string, number>;
@@ -599,6 +651,10 @@ export interface RecordedOutcomesResponse {
   source: string;
   is_synthetic: boolean;
   framing: string;
+  /** False when the event post-dates the DesInventar record (ends 2019): no
+   * recorded outcomes exist, so /learn shows an explicit no-outcomes state. */
+  has_recorded_outcomes: boolean;
+  no_outcomes_reason: string | null;
   districts: DistrictOutcome[];
   totals: Record<string, number>;
 }
@@ -651,6 +707,8 @@ export const api = {
     request<DischargeResponse>(
       scenarioPath(slug, `/discharge${riverPointId ? `?river_point_id=${riverPointId}` : ""}`),
     ),
+  currentConditions: (slug: string): Promise<CurrentConditions> =>
+    request<CurrentConditions>(scenarioPath(slug, "/current-conditions")),
 
   // --- Playbooks ---
   playbookDefaults: (slug: string): Promise<LeverSet> =>

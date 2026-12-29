@@ -31,13 +31,17 @@ function renderPanel(overrides: Partial<Parameters<typeof LayerPanel>[0]> = {}) 
 }
 
 describe("LayerPanel", () => {
-  it("marks the synthetic landslide layer with a 'sample' tag and roads as partial sample", () => {
+  it("marks roads as partial sample (inferred closures)", () => {
     renderPanel();
-    const landslide = screen.getByRole("switch", { name: /landslide susceptibility/i });
-    expect(within(landslide).getByText(/^sample$/i)).toBeInTheDocument();
-
     const roads = screen.getByRole("switch", { name: /road network/i });
     expect(within(roads).getByText(/partial sample/i)).toBeInTheDocument();
+  });
+
+  it("does not tag the now-real landslide layer as sample", () => {
+    renderPanel();
+    // Landslide is now the REAL NASA susceptibility layer (not a synthetic sample).
+    const landslide = screen.getByRole("switch", { name: /landslide susceptibility/i });
+    expect(within(landslide).queryByText(/^sample$/i)).not.toBeInTheDocument();
   });
 
   it("does not tag a real layer as sample", () => {

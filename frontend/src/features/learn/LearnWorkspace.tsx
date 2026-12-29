@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { GraduationCap, Loader2, RefreshCw } from "lucide-react";
+import { CalendarX2, GraduationCap, Loader2, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -27,6 +27,16 @@ export function LearnWorkspace() {
       setPlaybookId(playbooks.data[0]?.id ?? null);
     }
   }, [playbooks.data, playbookId]);
+
+  // Recorded-outcomes availability: an event post-dating the DesInventar record
+  // (ends 2019) has no outcomes, so Learn shows an explicit no-outcomes state
+  // rather than empty/zero tables, and generating a review is disabled.
+  const outcomes = useQuery({
+    queryKey: ["recorded-outcomes", slug],
+    queryFn: () => api.recordedOutcomes(slug as string),
+    enabled: !!slug,
+  });
+  const noOutcomes = outcomes.data ? !outcomes.data.has_recorded_outcomes : false;
 
   const reviews = useAfterActions(slug, playbookId);
   const create = useCreateAfterAction(slug ?? "");
@@ -99,7 +109,7 @@ export function LearnWorkspace() {
           )}
         </div>
 
-        <Button onClick={generate} disabled={playbookId == null || create.isPending}>
+        <Button onClick={generate} disabled={playbookId == null || create.isPending || noOutcomes}>
           {create.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
@@ -111,7 +121,19 @@ export function LearnWorkspace() {
       </aside>
 
       <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-surface p-5">
-        {create.isPending || aaQuery.isLoading ? (
+        {noOutcomes ? (
+          <div
+            className="flex h-full flex-col items-center justify-center gap-3 text-center"
+            data-testid="learn-no-outcomes"
+          >
+            <CalendarX2 className="h-10 w-10 text-signal-warn/70" aria-hidden />
+            <h2 className="text-base font-semibold text-foreground">
+              {t("learn.noOutcomes.title")}
+            </h2>
+            <p className="max-w-md text-sm text-muted-foreground">{t("learn.noOutcomes.body")}</p>
+            <p className="max-w-md text-2xs text-muted-foreground">{t("learn.noOutcomes.hint")}</p>
+          </div>
+        ) : create.isPending || aaQuery.isLoading ? (
           <div className="flex flex-col gap-3">
             <Skeleton className="h-10 w-2/3" />
             <Skeleton className="h-56 w-full" />

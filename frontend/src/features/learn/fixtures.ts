@@ -82,6 +82,12 @@ export const AFTER_ACTION: AfterAction = {
       n_districts: 3,
       n_with_data: 2,
     },
+    strategy_impact: {
+      impact_captured_pct: 28,
+      top_k: 3,
+      top_impact_prioritised: 1,
+      missed_high_impact: 3,
+    },
     blind_spots: [],
     worst_under_prioritised: null,
     totals: { deaths: 84, affected: 174197, houses_destroyed: 237, districts_with_data: 2 },
@@ -95,17 +101,25 @@ export const AFTER_ACTION: AfterAction = {
       "This is a predicted-vs-recorded review comparing the Praxis at-risk ranking against the actual recorded 2017 impact — not the outcome of executing the plan.",
     lessons: [
       {
-        key: "alignment",
+        key: "strategy_impact",
         severity: "crit",
-        title: "Prediction alignment: inverted",
+        title: "This strategy covered 28% of recorded impact",
         detail:
-          "The strategy's at-risk ranking correlates inverted with recorded impact (Spearman -0.5).",
+          "Focused & resourced prioritised districts accounting for 28% of the recorded impact and missed 3 districts with recorded impact.",
       },
       {
-        key: "under_prioritised",
+        key: "model_validation",
         severity: "crit",
-        title: "Ratnapura was under-prioritised",
-        detail: "Ratnapura recorded impact rank #2 (84 deaths) but ranked #5 in predicted at-risk.",
+        title: "Model check (scenario-level): flood-exposure vs recorded impact — inverted",
+        detail:
+          "Praxis's at-risk model correlates inverted with recorded impact (Spearman -0.5). This validates the model, not this strategy — it is identical for every playbook.",
+      },
+      {
+        key: "model_mis_rank",
+        severity: "crit",
+        title: "Model blind spot: Ratnapura mis-ranked",
+        detail:
+          "The at-risk model ranked Ratnapura #5, but it recorded impact rank #2 (84 deaths).",
       },
       {
         key: "loop_closure",
