@@ -23,7 +23,7 @@ def test_template_lessons_lead_with_strategy_then_model_check() -> None:
     assert "model_validation" in keys
     assert "loop_closure" in keys
     model = next(le for le in lessons if le.key == "model_validation")
-    assert "identical for every playbook" in model.detail
+    assert "same for every playbook" in model.detail
     # Every number in every lesson traces to the analysis (guard-clean).
     pool = pool_from_payload(r.model_dump(mode="json"))
     for le in lessons:

@@ -28,7 +28,7 @@ from app.services.after_action.gather import (
 )
 from app.services.after_action.lessons import LessonsContent, generate_lessons
 from app.services.after_action.models import AfterActionResult
-from app.services.scoring.gather import gather_scoring_inputs
+from app.services.scoring.gather import gather_scoring_inputs, scenario_facts
 
 router = APIRouter(prefix="/scenarios/{slug}", tags=["after-action"])
 
@@ -37,13 +37,12 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 
 def _no_outcomes_reason(event_year: int | None) -> str:
-    """English reason for an absent recorded-outcomes baseline (post-2019 event)."""
-    end = DESINVENTAR_COVERAGE_END_YEAR
-    yr = f" ({event_year})" if event_year else ""
+    """Why an event has no recorded baseline to compare against."""
+    when = f" ({event_year})" if event_year else ""
     return (
-        f"No recorded outcomes are available for this event{yr} yet — the "
-        f"DesInventar record ends in {end}. Outcome intake from situation reports "
-        f"arrives in a later phase."
+        f"No recorded losses per district are available for this event{when}. The "
+        f"DesInventar record ends in {DESINVENTAR_COVERAGE_END_YEAR} and no official "
+        f"situation report has been loaded for it."
     )
 
 
@@ -63,13 +62,6 @@ async def _get_playbook(session: AsyncSession, scenario_id: int, playbook_id: in
     return pb
 
 
-async def _region_names(
-    session: AsyncSession, scenario_id: int, levers: LeverSet
-) -> dict[str, str]:
-    inputs = await gather_scoring_inputs(session, scenario_id=scenario_id, levers=levers)
-    return {r.pcode: r.name for r in inputs.regions}
-
-
 @router.get(
     "/recorded-outcomes",
     response_model=RecordedOutcomesResponse,
@@ -78,28 +70,26 @@ async def _region_names(
 async def get_recorded_outcomes(slug: str, session: SessionDep) -> RecordedOutcomesResponse:
     scenario_id = await _scenario_id(slug, session)
     year = await event_year_for(session, scenario_id)
-    # Universe = the flood-affected districts Praxis scores (empty levers → all
-    # districts present, none prioritised — we only need the pcode/name set).
-    names = await _region_names(session, scenario_id, LeverSet())
-    outcomes = await recorded_outcomes(
-        session, scenario_id=scenario_id, region_names=names, event_year=year
+    facts = await scenario_facts(session, scenario_id)
+    recorded = await recorded_outcomes(
+        session, scenario_id=scenario_id, region_names={r.pcode: r.name for r in facts.regions}
     )
-    totals = {
-        "deaths": sum(o.deaths for o in outcomes),
-        "affected": sum(o.affected for o in outcomes),
-        "houses_destroyed": sum(o.houses_destroyed for o in outcomes),
-        "incident_count": sum(o.incident_count for o in outcomes),
-        "districts_with_data": sum(1 for o in outcomes if o.has_data),
-    }
-    has_outcomes = any(o.has_data for o in outcomes)
-    reason = None if has_outcomes else _no_outcomes_reason(year)
+    outcomes = recorded.districts
     return RecordedOutcomesResponse(
         scenario_slug=slug,
         event_year=year,
-        has_recorded_outcomes=has_outcomes,
-        no_outcomes_reason=reason,
+        source=recorded.source,
+        source_url=recorded.source_url,
+        has_recorded_outcomes=recorded.available,
+        no_outcomes_reason=None if recorded.available else _no_outcomes_reason(year),
         districts=outcomes,
-        totals=totals,
+        totals={
+            "deaths": sum(o.deaths for o in outcomes),
+            "missing": sum(o.missing for o in outcomes),
+            "affected": sum(o.affected for o in outcomes),
+            "houses_destroyed": sum(o.houses_destroyed for o in outcomes),
+            "districts_with_data": sum(o.has_data for o in outcomes),
+        },
     )
 
 
@@ -108,17 +98,14 @@ async def _build(session: AsyncSession, scenario_id: int, slug: str, pb: Playboo
     inputs = await gather_scoring_inputs(session, scenario_id=scenario_id, levers=levers)
     predictions = predictions_from_inputs(inputs)
     year = await event_year_for(session, scenario_id)
-    outcomes = await recorded_outcomes(
-        session,
-        scenario_id=scenario_id,
-        region_names={p.pcode: p.name for p in predictions},
-        event_year=year,
+    recorded = await recorded_outcomes(
+        session, scenario_id=scenario_id, region_names={p.pcode: p.name for p in predictions}
     )
-    if not any(o.has_data for o in outcomes):
-        # No recorded baseline (event post-dates DesInventar): refuse to build a
-        # meaningless predicted-vs-recorded review on all-zero data.
+    if not recorded.available:
         raise HTTPException(status_code=422, detail=_no_outcomes_reason(year))
-    return build_after_action(slug, pb.name, year, predictions, outcomes)
+    return build_after_action(
+        slug, pb.name, year, predictions, recorded.districts, recorded.source or "unknown"
+    )
 
 
 def _to_read(aa: AfterAction, slug: str) -> AfterActionRead:

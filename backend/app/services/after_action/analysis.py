@@ -32,7 +32,7 @@ def _normalise(value: float, maximum: float) -> float:
 def _composite(outcome: DistrictOutcome, maxes: dict[str, float]) -> float:
     """Weighted sum of min-max-normalised components, scaled to 0..100."""
     score = (
-        IMPACT_WEIGHTS["deaths"] * _normalise(outcome.deaths, maxes["deaths"])
+        IMPACT_WEIGHTS["deaths"] * _normalise(outcome.deaths + outcome.missing, maxes["deaths"])
         + IMPACT_WEIGHTS["houses_destroyed"]
         * _normalise(outcome.houses_destroyed, maxes["houses_destroyed"])
         + IMPACT_WEIGHTS["affected"] * _normalise(outcome.affected, maxes["affected"])
@@ -90,19 +90,42 @@ def _alignment_label(rho: float) -> str:
     return "inverted"
 
 
+def _alignment(
+    with_data: list[DistrictComparison], predicted: list[float], n_districts: int
+) -> AlignmentMeasure:
+    """How well a predicted ordering matches recorded impact."""
+    if len(with_data) < 2:
+        rho, k, overlap = 0.0, 0, 0
+    else:
+        rho = round(_spearman(predicted, [d.impact_score for d in with_data]), 3)
+        k = min(_TOP_K, len(with_data))
+        order = sorted(range(len(with_data)), key=lambda i: -predicted[i])[:k]
+        recorded = sorted(with_data, key=lambda d: d.impact_rank)[:k]
+        overlap = len({with_data[i].pcode for i in order} & {d.pcode for d in recorded})
+    return AlignmentMeasure(
+        spearman=rho,
+        label=_alignment_label(rho),
+        top_k=k,
+        top_k_overlap=overlap,
+        n_districts=n_districts,
+        n_with_data=len(with_data),
+    )
+
+
 def build_after_action(
     scenario_slug: str,
     playbook_name: str,
     event_year: int | None,
     predictions: list[RegionPrediction],
     outcomes: list[DistrictOutcome],
+    outcome_source: str = "DesInventar Sri Lanka",
 ) -> AfterActionResult:
     """Compare predicted at-risk ranking with recorded impact ranking."""
     outcome_by_pcode = {o.pcode: o for o in outcomes}
 
     # Component maxima across the district universe (for normalisation).
     maxes = {
-        "deaths": max((o.deaths for o in outcomes), default=0),
+        "deaths": max((o.deaths + o.missing for o in outcomes), default=0),
         "houses_destroyed": max((o.houses_destroyed for o in outcomes), default=0),
         "affected": max((o.affected for o in outcomes), default=0),
     }
@@ -110,6 +133,7 @@ def build_after_action(
     # Predicted ranks (by at-risk) and recorded impact ranks (by composite) over
     # the full universe.
     predicted_rank = _ordinal_ranks([(p.pcode, p.at_risk_population) for p in predictions])
+    flood_only_rank = _ordinal_ranks([(p.pcode, p.flood_exposed) for p in predictions])
     composites = {
         p.pcode: _composite(
             outcome_by_pcode.get(p.pcode, DistrictOutcome(pcode=p.pcode, name=p.name)), maxes
@@ -126,7 +150,7 @@ def build_after_action(
         delta = p_rank - i_rank
         under = (
             o.has_data
-            and o.deaths + o.houses_destroyed + o.affected > 0
+            and o.deaths + o.missing + o.houses_destroyed + o.affected > 0
             and (delta >= _UNDER_PRIORITISED_DELTA)
         )
         districts.append(
@@ -136,7 +160,9 @@ def build_after_action(
                 at_risk_population=p.at_risk_population,
                 is_priority=p.is_priority,
                 predicted_rank=p_rank,
+                flood_only_rank=flood_only_rank[p.pcode],
                 deaths=o.deaths,
+                missing=o.missing,
                 affected=o.affected,
                 houses_destroyed=o.houses_destroyed,
                 incident_count=o.incident_count,
@@ -154,34 +180,13 @@ def build_after_action(
     # Alignment on districts that actually recorded impact (ranking no-data
     # districts by "impact" is meaningless).
     with_data = [d for d in districts if d.has_data]
-    if len(with_data) >= 2:
-        rho = round(
-            _spearman(
-                [float(d.at_risk_population) for d in with_data],
-                [d.impact_score for d in with_data],
-            ),
-            3,
-        )
-        k = min(_TOP_K, len(with_data))
-        pred_top = {d.pcode for d in sorted(with_data, key=lambda d: -d.at_risk_population)[:k]}
-        rec_top = {d.pcode for d in sorted(with_data, key=lambda d: -d.impact_score)[:k]}
-        alignment = AlignmentMeasure(
-            spearman=rho,
-            label=_alignment_label(rho),
-            top_k=k,
-            top_k_overlap=len(pred_top & rec_top),
-            n_districts=len(districts),
-            n_with_data=len(with_data),
-        )
-    else:
-        alignment = AlignmentMeasure(
-            spearman=0.0,
-            label="weak",
-            top_k=0,
-            top_k_overlap=0,
-            n_districts=len(districts),
-            n_with_data=len(with_data),
-        )
+    flood_exposed = {p.pcode: p.flood_exposed for p in predictions}
+    alignment = _alignment(
+        with_data, [float(d.at_risk_population) for d in with_data], len(districts)
+    )
+    flood_only = _alignment(
+        with_data, [float(flood_exposed[d.pcode]) for d in with_data], len(districts)
+    )
 
     blind_spots = sorted(
         (d for d in districts if d.is_blind_spot),
@@ -210,6 +215,7 @@ def build_after_action(
 
     totals = {
         "deaths": sum(d.deaths for d in districts),
+        "missing": sum(d.missing for d in districts),
         "affected": sum(d.affected for d in districts),
         "houses_destroyed": sum(d.houses_destroyed for d in districts),
         "incident_count": sum(d.incident_count for d in districts),
@@ -224,6 +230,8 @@ def build_after_action(
         event_year=event_year,
         districts=districts,
         alignment=alignment,
+        flood_only_alignment=flood_only,
+        outcome_source=outcome_source,
         strategy_impact=strategy_impact,
         blind_spots=blind_spots,
         worst_under_prioritised=worst,

@@ -10,12 +10,12 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
-AFTER_ACTION_VERSION = 1
+AFTER_ACTION_VERSION = 2
 
 # Composite recorded-impact weights (documented in docs/AFTER_ACTION.md). Each
 # component is min-max normalised across the district set first, so no raw scale
-# dominates; loss of life is weighted highest, then homes destroyed, then people
-# affected (exposure).
+# dominates; loss of life (dead and missing) is weighted highest, then homes
+# destroyed, then people affected.
 IMPACT_WEIGHTS: dict[str, float] = {
     "deaths": 0.5,
     "houses_destroyed": 0.3,
@@ -24,26 +24,34 @@ IMPACT_WEIGHTS: dict[str, float] = {
 
 
 class RegionPrediction(BaseModel):
-    """The strategy's predicted view of a district (from Praxis scoring)."""
+    """What Praxis would have said about a district before the event.
+
+    ``at_risk_population`` is the multi-hazard figure plans are scored on;
+    ``flood_exposed`` is its flood-only part, kept so the review can show what
+    planning on floods alone would have ranked.
+    """
 
     pcode: str
     name: str
     at_risk_population: int
+    flood_exposed: int = 0
     is_priority: bool
 
 
 class DistrictOutcome(BaseModel):
-    """Real recorded impact for one district (aggregated DesInventar, one year).
+    """Recorded losses for one district over the event window.
 
-    ``has_data`` is False when the district recorded no incidents in the window —
-    surfaced as "no recorded data", never a fabricated zero-as-fact.
+    ``has_data`` is False when the source holds nothing for the district, which is
+    shown as "no recorded data" rather than as a zero.
     """
 
     pcode: str
     name: str
     deaths: int = 0
+    missing: int = 0
     affected: int = 0
     houses_destroyed: int = 0
+    displaced: int | None = None
     incident_count: int = 0
     has_data: bool = False
 
@@ -72,8 +80,10 @@ class DistrictComparison(BaseModel):
     at_risk_population: int
     is_priority: bool
     predicted_rank: int  # 1 = highest predicted at-risk
-    # Recorded side (DesInventar, real).
+    flood_only_rank: int = 0  # the rank flood exposure alone would give
+    # Recorded side.
     deaths: int
+    missing: int = 0
     affected: int
     houses_destroyed: int
     incident_count: int
@@ -90,8 +100,8 @@ class DistrictComparison(BaseModel):
 class AlignmentMeasure(BaseModel):
     """MODEL validation (scenario-level, NOT a per-strategy verdict).
 
-    Measures how well Praxis's **at-risk model** (population ∩ flood, areal-
-    weighted) ranked districts vs. the real recorded impact. This depends only on
+    Measures how well an at-risk estimate ranked districts against recorded
+    impact. This depends only on
     the scenario's at-risk estimate and recorded outcomes — it is identical for
     every playbook, so it validates the MODEL, not the chosen strategy. The
     per-strategy verdict is ``StrategyImpact``.
@@ -133,6 +143,9 @@ class AfterActionResult(BaseModel):
     districts: list[DistrictComparison]
     # Scenario-level MODEL validation (identical for every playbook).
     alignment: AlignmentMeasure
+    # The same check for flood exposure alone, the usual planning basis.
+    flood_only_alignment: AlignmentMeasure | None = None
+    outcome_source: str = "DesInventar Sri Lanka"
     # Per-STRATEGY verdict (differs per playbook) — the headline of the review.
     strategy_impact: StrategyImpact = Field(default_factory=StrategyImpact)
     # Highest recorded impact first among districts NOT in the priority set.

@@ -45,20 +45,20 @@ class AfterActionListItem(BaseModel):
 
 
 class RecordedOutcomesResponse(BaseModel):
-    """Aggregated REAL recorded impact per district (the actual historical baseline)."""
+    """Recorded losses per district: the historical baseline."""
 
     scenario_slug: str
     event_year: int | None
-    source: str = "DesInventar Sri Lanka — historical disaster loss database"
+    source: str | None = None
+    source_url: str | None = None
     is_synthetic: bool = False
     # Honest framing, carried in the payload so any consumer states it correctly.
     framing: str = (
-        "Actual recorded impact of the historical event (DesInventar) — NOT the "
-        "outcome of executing any Praxis playbook."
+        "Actual recorded impact of the historical event, not the outcome of "
+        "executing any Praxis playbook."
     )
-    # False when the event post-dates the DesInventar record (ends 2019): no
-    # recorded outcomes exist, so Learn shows an explicit no-outcomes state
-    # rather than empty/zero tables presented as data.
+    # False when no loss source covers the event; Learn then says so instead of
+    # presenting zeros as data.
     has_recorded_outcomes: bool = True
     no_outcomes_reason: str | None = None
     districts: list[DistrictOutcome]

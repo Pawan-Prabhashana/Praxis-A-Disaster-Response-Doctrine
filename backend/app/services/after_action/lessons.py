@@ -9,6 +9,7 @@ works with no key (LLM injected/mocked in tests).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable
 
 from pydantic import BaseModel
@@ -21,7 +22,11 @@ from app.services.after_action.models import (
     Lesson,
     LessonSeverity,
 )
-from app.services.brief.guard import offending_numbers, pool_from_payload
+from app.services.brief.guard import (
+    offending_numbers,
+    pool_from_payload,
+    unsupported_districts,
+)
 from app.services.brief.llm import LlmClient, LlmError
 
 log = get_logger("praxis.after_action.lessons")
@@ -33,7 +38,7 @@ SYSTEM_PROMPT = (
     "after-action review for a government command centre. You are given JSON FACTS "
     "already computed by Praxis. Rules, without exception:\n"
     "1. This is a PREDICTED-vs-RECORDED review. The recorded side is the ACTUAL "
-    "historical event impact (DesInventar), NOT the outcome of executing any plan. "
+    "historical event impact, NOT the outcome of executing any plan. "
     "Never imply the plan was executed or that these are its measured results.\n"
     "2. Every number you write MUST come from FACTS — never invent or alter one.\n"
     "3. Write 2-4 calm, plain-English sentences. No markdown, no lists."
@@ -44,38 +49,40 @@ def _n(value: int) -> str:
     return f"{value:,}"
 
 
-def template_assessment(result: AfterActionResult) -> str:
-    """Deterministic assessment paragraph (the fallback + guard baseline).
+def _toll(d: DistrictComparison) -> str:
+    """ "84 deaths" or "234 deaths and 82 missing"."""
+    deaths = f"{_n(d.deaths)} death{'' if d.deaths == 1 else 's'}"
+    return f"{deaths} and {_n(d.missing)} missing" if d.missing else deaths
 
-    Leads with the per-STRATEGY verdict (which differs per playbook), then adds
-    the scenario-level MODEL-validation note (identical for every playbook).
+
+def template_assessment(result: AfterActionResult) -> str:
+    """Deterministic assessment paragraph (the fallback and guard baseline).
+
+    Leads with the per-strategy verdict, which differs per playbook, then the
+    scenario-level check on the at-risk model, which does not.
     """
-    a = result.alignment
+    a, flood = result.alignment, result.flood_only_alignment
     si = result.strategy_impact
-    year = result.event_year
-    when = f" {year}" if year else ""
-    lead = (
-        f'Predicted-vs-recorded review of "{result.playbook_name}" against the actual '
-        f"recorded{when} impact (DesInventar historical baseline) — not the outcome of "
-        f"executing the plan. This strategy prioritised districts accounting for "
-        f"{si.impact_captured_pct}% of the recorded impact, covering "
-        f"{si.top_impact_prioritised} of the {si.top_k} hardest-hit districts and missing "
-        f"{si.missed_high_impact} with recorded impact."
+    when = f" {result.event_year}" if result.event_year else ""
+    out = (
+        f'"{result.playbook_name}" prioritised districts that went on to record '
+        f"{si.impact_captured_pct}% of the actual{when} impact, including "
+        f"{si.top_impact_prioritised} of the {si.top_k} hardest hit. This compares the plan with "
+        f"what happened under the real response; it is not the result of executing the plan."
     )
-    # Model-validation note (scenario-level, same for every strategy).
-    lead += (
-        f" Separately, Praxis's at-risk MODEL (flood exposure) ranks districts {a.label} "
-        f"vs recorded impact (Spearman {a.spearman}) — a property of the scenario, identical "
-        f"for every strategy."
-    )
+    if flood is not None:
+        out += (
+            f" Ranking districts by flood exposure alone gives a rank correlation of "
+            f"{flood.spearman} with recorded impact; adding modelled landslide risk gives "
+            f"{a.spearman}."
+        )
     worst = result.worst_under_prioritised
     if worst is not None:
-        lead += (
-            f" Most notably the model under-ranked {worst.name}, which recorded "
-            f"{_n(worst.deaths)} deaths — a signal to weight recorded-impact history and "
-            f"landslide risk, not flood exposure alone."
+        out += (
+            f" The largest miss was {worst.name}, ranked {worst.predicted_rank} of "
+            f"{a.n_districts} in advance but {worst.impact_rank} by impact, with {_toll(worst)}."
         )
-    return lead
+    return out
 
 
 def _ordinal_gap(result: AfterActionResult) -> DistrictComparison | None:
@@ -110,24 +117,26 @@ def build_template_lessons(result: AfterActionResult) -> list[Lesson]:
         )
     )
 
-    # 2. MODEL validation (scenario-level, identical for every strategy).
-    align_sev = {
-        "inverted": LessonSeverity.CRIT,
-        "weak": LessonSeverity.WARN,
-        "moderate": LessonSeverity.INFO,
-        "strong": LessonSeverity.INFO,
-    }[a.label]
+    # 2. The at-risk model itself (scenario-level, identical for every strategy).
+    flood = result.flood_only_alignment
+    severity = {"inverted": LessonSeverity.CRIT, "weak": LessonSeverity.WARN}.get(
+        a.label, LessonSeverity.INFO
+    )
+    comparison = (
+        f" Flood exposure alone scores {flood.spearman} and finds {flood.top_k_overlap}."
+        if flood is not None
+        else ""
+    )
     lessons.append(
         Lesson(
             key="model_validation",
-            severity=align_sev,
-            title=f"Model check (scenario-level): flood-exposure vs recorded impact — {a.label}",
+            severity=severity,
+            title=f"At-risk model against recorded impact: {a.label} agreement",
             detail=(
-                f"Praxis's at-risk MODEL (flood exposure) correlates {a.label} with recorded "
-                f"impact (Spearman {a.spearman}); {a.top_k_overlap} of the top {a.top_k} "
-                f"hardest-hit districts (of {a.n_with_data} with recorded data) were in the "
-                f"model's predicted top {a.top_k}. This validates the MODEL, not this strategy — "
-                f"it is identical for every playbook."
+                f"The multi-hazard ranking correlates with recorded impact at {a.spearman} "
+                f"(Spearman) and finds {a.top_k_overlap} of the {a.top_k} hardest-hit "
+                f"districts.{comparison} This checks the model, so it is the same for every "
+                f"playbook."
             ),
         )
     )
@@ -138,13 +147,12 @@ def build_template_lessons(result: AfterActionResult) -> list[Lesson]:
             Lesson(
                 key="model_mis_rank",
                 severity=LessonSeverity.CRIT,
-                title=f"Model blind spot: {worst.name} mis-ranked",
+                title=f"Model under-ranked {worst.name}",
                 detail=(
-                    f"The at-risk model ranked {worst.name} #{worst.predicted_rank} of "
-                    f"{a.n_districts}, but it recorded impact rank #{worst.impact_rank} "
-                    f"({_n(worst.deaths)} deaths, {_n(worst.houses_destroyed)} houses destroyed, "
-                    f"{_n(worst.affected)} affected) — flood exposure under-ranked real lethal "
-                    f"risk."
+                    f"{worst.name} was ranked {worst.predicted_rank} of {a.n_districts} in "
+                    f"advance but {worst.impact_rank} by recorded impact: {_toll(worst)}, "
+                    f"{_n(worst.houses_destroyed)} houses destroyed, {_n(worst.affected)} "
+                    f"people affected."
                 ),
             )
         )
@@ -155,11 +163,10 @@ def build_template_lessons(result: AfterActionResult) -> list[Lesson]:
             Lesson(
                 key="over_prioritised",
                 severity=LessonSeverity.WARN,
-                title=f"{over.name} ranked highest at-risk but recorded lower impact",
+                title=f"Model over-ranked {over.name}",
                 detail=(
-                    f"{over.name} was predicted #{over.predicted_rank} at-risk but recorded "
-                    f"{_n(over.deaths)} deaths (impact rank #{over.impact_rank}) — flood "
-                    f"exposure did not track loss of life here."
+                    f"{over.name} was ranked {over.predicted_rank} in advance but "
+                    f"{over.impact_rank} by recorded impact, with {_toll(over)}."
                 ),
             )
         )
@@ -171,30 +178,25 @@ def build_template_lessons(result: AfterActionResult) -> list[Lesson]:
                 severity=LessonSeverity.CRIT,
                 title=f"Blind spot: {spot.name} not prioritised",
                 detail=(
-                    f"{spot.name} recorded impact ({_n(spot.deaths)} deaths, "
-                    f"{_n(spot.affected)} affected) but was outside the strategy's priority set."
+                    f"{spot.name} recorded {_toll(spot)} and {_n(spot.affected)} people "
+                    f"affected, but was outside this strategy's priority set."
                 ),
             )
         )
 
-    if worst is not None:
-        focus = worst.name
-    elif result.blind_spots:
-        focus = result.blind_spots[0].name
-    else:
-        focus = None
-    lessons.append(
-        Lesson(
-            key="loop_closure",
-            severity=LessonSeverity.INFO,
-            title="For next time",
-            detail=(
-                "Weight recorded-impact history — especially loss of life — alongside "
-                "flood-inundation at-risk"
-                + (f", so districts like {focus} are not under-weighted." if focus else ".")
-            ),
+    focus = result.blind_spots[0] if result.blind_spots else worst
+    if focus is not None:
+        lessons.append(
+            Lesson(
+                key="loop_closure",
+                severity=LessonSeverity.INFO,
+                title="For next time",
+                detail=(
+                    f"Start the next plan for this kind of event with {focus.name} in the "
+                    f"priority set, and check its shelters and access routes first."
+                ),
+            )
         )
-    )
     return lessons
 
 
@@ -216,8 +218,6 @@ class LessonsContent(BaseModel):
 
 
 def _user_prompt(result: AfterActionResult) -> str:
-    import json
-
     return (
         "Write the assessment paragraph (2-4 sentences) from these FACTS. Preserve "
         "the predicted-vs-recorded framing; use only numbers present in FACTS.\n\n"
@@ -253,7 +253,8 @@ async def generate_lessons(
         return LessonsContent(assessment=fallback, lessons=lessons, model=settings.llm_model)
 
     pool = pool_from_payload(result.model_dump(mode="json"))
-    offending = offending_numbers(raw, pool)
+    facts_text = json.dumps(result.model_dump(mode="json"), ensure_ascii=False)
+    offending = offending_numbers(raw, pool) + unsupported_districts(raw, facts_text)
     if offending:
         log.warning("after_action.assessment_guard_repaired", offending=offending)
         return LessonsContent(
