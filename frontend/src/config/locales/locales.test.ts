@@ -27,6 +27,10 @@ const CRITICAL_KEYS = [
   "act.validatedNote",
   "act.templateNote",
   "act.syntheticWarn",
+  "decide.provenance.modelled",
+  "risk.disclaimer",
+  "risk.introReplay",
+  "risk.model.budgetNote",
   "learn.framing",
   "learn.realBadge",
   "learn.provenanceFooter",
@@ -57,13 +61,25 @@ describe("locales", () => {
     }
   });
 
-  it("preserves interpolation placeholders across languages", () => {
-    // The stress statement uses {{low}}/{{high}}/{{median}}/{{worst}}.
-    for (const bundle of [en, si, ta]) {
-      const stmt = get(bundle, "decide.stress.statement") as string;
-      for (const ph of ["{{low}}", "{{high}}", "{{median}}", "{{worst}}"]) {
-        expect(stmt).toContain(ph);
+  it("preserves every interpolation placeholder in every string", () => {
+    const placeholders = (s: string) => (s.match(/\{\{\w+\}\}/g) ?? []).sort();
+    const walk = (node: object, path: string): void => {
+      for (const [key, value] of Object.entries(node)) {
+        const at = path ? `${path}.${key}` : key;
+        if (typeof value !== "string") {
+          walk(value, at);
+          continue;
+        }
+        for (const [name, bundle] of [
+          ["si", si],
+          ["ta", ta],
+        ] as const) {
+          expect(placeholders(get(bundle, at) as string), `${name}:${at}`).toEqual(
+            placeholders(value),
+          );
+        }
       }
-    }
+    };
+    walk(en, "");
   });
 });

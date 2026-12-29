@@ -19,8 +19,8 @@ describe("language switching", () => {
     expect(i18n.language).toBe("si");
     expect(i18n.t("nav.sense")).toBe("නිරීක්ෂණය");
     // Honesty labels are correctly translated (not left in English).
-    expect(i18n.t("decide.provenance.synthetic")).toBe("නියැදි");
-    expect(i18n.t("language.dataNote")).toMatch(/දත්ත/);
+    expect(i18n.t("decide.provenance.synthetic")).toBe("අනුමානිත");
+    expect(i18n.t("language.dataNote")).toMatch(/දිස්ත්/);
     // <html lang> is synced for correct script rendering.
     expect(document.documentElement.getAttribute("lang")).toBe("si");
   });

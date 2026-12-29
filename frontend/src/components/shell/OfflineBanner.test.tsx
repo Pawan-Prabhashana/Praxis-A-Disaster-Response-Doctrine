@@ -26,7 +26,7 @@ describe("OfflineBanner", () => {
   it("appears with an honest stale-data warning when offline", () => {
     setOnline(false);
     render(<OfflineBanner />);
-    expect(screen.getByText(/showing saved data — it may not be live/i)).toBeInTheDocument();
+    expect(screen.getByText(/showing saved data, which may be out of date/i)).toBeInTheDocument();
     expect(screen.getByText(/map tiles may not load/i)).toBeInTheDocument();
   });
 });

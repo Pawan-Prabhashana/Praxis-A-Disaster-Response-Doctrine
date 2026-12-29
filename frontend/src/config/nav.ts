@@ -4,7 +4,14 @@
  * future breadcrumb share one source of truth.
  */
 
-import { Activity, ClipboardCheck, GraduationCap, LayoutDashboard, Radar } from "lucide-react";
+import {
+  Activity,
+  ClipboardCheck,
+  CloudRainWind,
+  GraduationCap,
+  LayoutDashboard,
+  Radar,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 export interface NavItem {
@@ -22,6 +29,13 @@ export const OVERVIEW_ITEM: NavItem = {
   labelKey: "nav.overview",
   ordinal: null,
   icon: LayoutDashboard,
+};
+
+export const RISK_ITEM: NavItem = {
+  path: "/risk",
+  labelKey: "nav.risk",
+  ordinal: null,
+  icon: CloudRainWind,
 };
 
 /** The Sense → Decide → Act → Learn loop, in order. */
