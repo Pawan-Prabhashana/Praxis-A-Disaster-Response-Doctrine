@@ -1,28 +1,21 @@
-"""The stress-test engine: seeded Monte Carlo around the pure scoring core.
+"""The stress-test engine: seeded Monte Carlo over the scoring formulas.
 
-Wraps the UNCHANGED Phase-4 ``score()`` — draws N perturbed input samples, scores
-each, and aggregates into confidence bands + a robustness measure. Pure and
-deterministic given a seed (no DB/HTTP), so aggregates are unit-testable and
-``same playbook + config + seed → identical result``.
-
-Future live/forecast scenarios: swap ``sample_inputs`` for a GloFAS-ensemble
-provider that yields real forecast members — the aggregation is identical. That
-seam is intentional; it is not implemented here.
+Draws N joint samples of the uncertain inputs, scores the plan under each, and
+summarises the spread into confidence bands and a robustness measure. Pure and
+deterministic given a seed.
 """
 
 from __future__ import annotations
 
-import random
-import statistics
-
+import numpy as np
 from pydantic import BaseModel, Field
 
-from app.services.scoring.core import WEIGHTS, score
+from app.services.scoring.batch import METRIC_KEYS, score_batch
+from app.services.scoring.core import score
 from app.services.scoring.models import ScoringInputs
-from app.services.scoring.uncertainty import UncertaintyConfig, sample_inputs
+from app.services.scoring.uncertainty import UncertaintyConfig, as_plan, draw_samples
 
-STRESS_SCHEMA_VERSION = 1
-_METRIC_KEYS: tuple[str, ...] = tuple(WEIGHTS.keys())
+STRESS_SCHEMA_VERSION = 2
 _HISTOGRAM_BINS = 20  # over the 0..100 score range
 
 
@@ -71,51 +64,32 @@ class StressResult(BaseModel):
     epistemic_note: str
 
 
-def _percentile(sorted_values: list[float], q: float) -> float:
-    """Linear-interpolation percentile (q in [0, 100]) of a sorted list."""
-    if not sorted_values:
-        return 0.0
-    if len(sorted_values) == 1:
-        return sorted_values[0]
-    rank = (q / 100.0) * (len(sorted_values) - 1)
-    low = int(rank)
-    high = min(low + 1, len(sorted_values) - 1)
-    frac = rank - low
-    return sorted_values[low] + (sorted_values[high] - sorted_values[low]) * frac
-
-
-def _histogram(values: list[float], lo: float = 0.0, hi: float = 100.0) -> list[HistogramBin]:
-    width = (hi - lo) / _HISTOGRAM_BINS
-    counts = [0] * _HISTOGRAM_BINS
-    for v in values:
-        idx = min(_HISTOGRAM_BINS - 1, max(0, int((v - lo) / width)))
-        counts[idx] += 1
-    return [
-        HistogramBin(start=lo + i * width, end=lo + (i + 1) * width, count=c)
-        for i, c in enumerate(counts)
-    ]
-
-
-def _summarize(values: list[float], *, with_histogram: bool = False) -> DistributionSummary:
-    ordered = sorted(values)
+def _summarize(values: np.ndarray, *, with_histogram: bool = False) -> DistributionSummary:
+    p05, p25, median, p75, p95 = np.percentile(values, [5, 25, 50, 75, 95])
+    histogram = []
+    if with_histogram:
+        counts, edges = np.histogram(values, bins=_HISTOGRAM_BINS, range=(0.0, 100.0))
+        histogram = [
+            HistogramBin(start=float(lo), end=float(hi), count=int(c))
+            for lo, hi, c in zip(edges[:-1], edges[1:], counts, strict=True)
+        ]
     return DistributionSummary(
-        mean=round(statistics.fmean(ordered), 2),
-        median=round(_percentile(ordered, 50), 2),
-        std=round(statistics.pstdev(ordered), 2) if len(ordered) > 1 else 0.0,
-        p05=round(_percentile(ordered, 5), 2),
-        p25=round(_percentile(ordered, 25), 2),
-        p75=round(_percentile(ordered, 75), 2),
-        p95=round(_percentile(ordered, 95), 2),
-        min=round(ordered[0], 2),
-        max=round(ordered[-1], 2),
-        histogram=_histogram(ordered) if with_histogram else [],
+        mean=round(float(values.mean()), 2),
+        median=round(float(median), 2),
+        std=round(float(values.std()), 2),
+        p05=round(float(p05), 2),
+        p25=round(float(p25), 2),
+        p75=round(float(p75), 2),
+        p95=round(float(p95), 2),
+        min=round(float(values.min()), 2),
+        max=round(float(values.max()), 2),
+        histogram=histogram,
     )
 
 
 _EPISTEMIC_NOTE = (
     "Modeled (epistemic) uncertainty: Monte Carlo over documented parameter "
-    "distributions, not measured forecast/observed spread. The seed event is "
-    "historical, so GloFAS reanalysis has no ensemble. See docs/UNCERTAINTY.md."
+    "distributions, not measured forecast spread. See docs/UNCERTAINTY.md."
 )
 
 
@@ -126,33 +100,27 @@ def run_stress_test(
     n_iterations: int,
     seed: int,
 ) -> StressResult:
-    """Run the seeded Monte Carlo and aggregate the distribution of scores."""
-    rng = random.Random(seed)
-
-    overall_samples: list[float] = []
-    metric_samples: dict[str, list[float]] = {k: [] for k in _METRIC_KEYS}
-
-    for _ in range(n_iterations):
-        result = score(sample_inputs(base, config, rng))
-        overall_samples.append(result.overall)
-        for m in result.metrics:
-            metric_samples[m.key].append(round(m.score * 100, 4))
-
-    overall = _summarize(overall_samples, with_histogram=True)
+    """Run the seeded Monte Carlo and summarise the distribution of scores."""
+    samples = draw_samples(base, config, n=n_iterations, seed=seed)
+    overall, metrics = score_batch(
+        as_plan(base),
+        samples,
+        shelter_factor=base.assumptions.evacuation_shelter_factor,
+        rescue_factor=base.assumptions.evacuation_rescue_factor,
+    )
+    summary = _summarize(overall[:, 0], with_histogram=True)
     target = config.target_score
-    meets = sum(1 for v in overall_samples if v >= target) / len(overall_samples)
-
     return StressResult(
         seed=seed,
         n_iterations=n_iterations,
         point_overall=score(base).overall,
-        overall=overall,
-        metrics={k: _summarize(v) for k, v in metric_samples.items()},
+        overall=summary,
+        metrics={k: _summarize(100.0 * metrics[k][:, 0]) for k in METRIC_KEYS},
         robustness=Robustness(
-            worst_plausible=overall.p05,
-            probability_meets_target=round(meets, 4),
+            worst_plausible=summary.p05,
+            probability_meets_target=round(float((overall[:, 0] >= target).mean()), 4),
             target_score=target,
-            median=overall.median,
+            median=summary.median,
         ),
         config=config,
         uses_synthetic_data=True,

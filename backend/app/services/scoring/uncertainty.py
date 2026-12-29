@@ -1,24 +1,25 @@
 """Uncertainty model for stress-testing playbooks.
 
-The seed event is HISTORICAL, so there is no forecast/observed ensemble to draw
-on. Praxis models **epistemic** (assumption/modeling) uncertainty by perturbing
-the scoring inputs over documented distributions — Monte Carlo over parameters,
-NOT measured meteorological spread. Each parameter carries its distribution, a
-stated basis, and an honesty class (see docs/UNCERTAINTY.md).
+The scenarios are past events, so there is no forecast ensemble to draw on.
+Praxis perturbs the scoring inputs over documented distributions instead: this is
+epistemic uncertainty about the inputs, not measured meteorological spread. Each
+parameter carries its distribution, a stated basis and an honesty class (see
+docs/UNCERTAINTY.md).
 
-Everything here is pure and deterministic given a seeded ``random.Random``.
+Sampling is deterministic given a seed.
 """
 
 from __future__ import annotations
 
-import random
 from enum import StrEnum
 
+import numpy as np
 from pydantic import BaseModel
 
+from app.services.scoring.batch import Plans, Samples
 from app.services.scoring.models import ScoringInputs
 
-UNCERTAINTY_SCHEMA_VERSION = 1
+UNCERTAINTY_SCHEMA_VERSION = 2
 
 
 class ParamClass(StrEnum):
@@ -43,12 +44,12 @@ class Distribution(BaseModel):
     high: float = 1.0
     mode: float = 1.0
 
-    def draw(self, rng: random.Random) -> float:
-        if self.kind is DistKind.TRIANGULAR:
-            return rng.triangular(self.low, self.high, self.mode)
+    def draw(self, rng: np.random.Generator, n: int) -> np.ndarray:
+        if self.kind is DistKind.TRIANGULAR and self.high > self.low:
+            return rng.triangular(self.low, self.mode, self.high, n)
         if self.kind is DistKind.UNIFORM:
-            return rng.uniform(self.low, self.high)
-        return self.mode
+            return rng.uniform(self.low, self.high, n)
+        return np.full(n, self.mode)
 
     def summary(self) -> str:
         if self.kind is DistKind.TRIANGULAR:
@@ -83,13 +84,14 @@ class UncertaintyConfig(BaseModel):
 # --- Parameter keys (stable identifiers) ------------------------------------
 DISPLACEMENT_RATE = "displacement_rate"
 AT_RISK_POPULATION = "at_risk_population"
+LANDSLIDE_RISK = "landslide_risk"
 RESOURCE_EFFECTIVENESS = "resource_effectiveness"
 SHELTER_CAPACITY = "shelter_capacity"
 CLOSURE_REALIZATION = "closure_realization"
 
 
 def default_uncertainty_config() -> UncertaintyConfig:
-    """Competition-ready defaults. Every value is documented in UNCERTAINTY.md."""
+    """The default configuration, documented in UNCERTAINTY.md."""
     return UncertaintyConfig(
         target_score=60.0,
         params=[
@@ -106,13 +108,23 @@ def default_uncertainty_config() -> UncertaintyConfig:
             ),
             UncertaintyParam(
                 key=AT_RISK_POPULATION,
-                label="At-risk population estimate",
+                label="Flood exposure",
                 param_class=ParamClass.REAL_UNCERTAINTY,
-                distribution=Distribution(kind=DistKind.TRIANGULAR, low=0.80, mode=1.0, high=1.25),
+                distribution=Distribution(kind=DistKind.TRIANGULAR, low=0.60, mode=1.0, high=1.50),
                 basis=(
-                    "Multiplicative error on the areal-weighted at-risk estimate (uniform-density "
-                    "assumption over the district/flood overlap). A systematic +/-20-25% band: a "
-                    "planning estimate of estimation error on real inputs, not a measured error."
+                    "Error on people counted under the flood mask. Radar misses water under trees "
+                    "and buildings and can mistake wet paddy for flood; our counts for Cyclone "
+                    "Ditwah are about twice UNOSAT's own from the same mask, so the band is wide."
+                ),
+            ),
+            UncertaintyParam(
+                key=LANDSLIDE_RISK,
+                label="Landslide risk",
+                param_class=ParamClass.REAL_UNCERTAINTY,
+                distribution=Distribution(kind=DistKind.TRIANGULAR, low=0.50, mode=1.0, high=1.60),
+                basis=(
+                    "Error on the modelled landslide probability. In 2012-2019 validation the "
+                    "observed rate ran from about half to twice the forecast in the upper bins."
                 ),
             ),
             UncertaintyParam(
@@ -141,67 +153,68 @@ def default_uncertainty_config() -> UncertaintyConfig:
                 param_class=ParamClass.SYNTHETIC_DERIVED,
                 distribution=Distribution(kind=DistKind.TRIANGULAR, low=0.5, mode=1.0, high=1.5),
                 basis=(
-                    "Multiplier on how many activated shelters are cut off. Road closures are "
-                    "SYNTHETIC sample data, so this varies how many bind; always flagged synthetic."
+                    "Multiplier on how many shelters closures cut off. Closures are inferred "
+                    "from the flood mask, not reported, so they stay flagged as synthetic."
                 ),
             ),
         ],
     )
 
 
-def _sampled(config_by_key: dict[str, UncertaintyParam], key: str, rng: random.Random) -> float:
-    """Draw a value for a param, or its identity (1.0) when disabled/absent."""
-    param = config_by_key.get(key)
-    if param is None or not param.enabled:
-        return 1.0
-    return param.distribution.draw(rng)
+def draw_samples(base: ScoringInputs, config: UncertaintyConfig, *, n: int, seed: int) -> Samples:
+    """Draw ``n`` joint samples of every uncertain input.
 
-
-def sample_inputs(
-    base: ScoringInputs, config: UncertaintyConfig, rng: random.Random
-) -> ScoringInputs:
-    """Return a perturbed copy of ``base`` for one Monte Carlo iteration.
-
-    Each enabled parameter is drawn once (correlated across regions where it is a
-    systematic factor); disabled parameters collapse to their point values, so
-    the engine reduces exactly to the deterministic core.
+    A disabled parameter collapses to its point value, so with everything off each
+    sample reproduces the deterministic score exactly. Parameters are drawn in a
+    fixed order from independent streams: toggling one leaves the others' draws
+    unchanged.
     """
     by_key = config.by_key()
+    streams = dict(
+        zip(
+            (DISPLACEMENT_RATE, AT_RISK_POPULATION, LANDSLIDE_RISK, RESOURCE_EFFECTIVENESS,
+             SHELTER_CAPACITY, CLOSURE_REALIZATION),
+            np.random.default_rng(seed).spawn(6),
+            strict=True,
+        )
+    )  # fmt: skip
 
-    disp_param = by_key.get(DISPLACEMENT_RATE)
-    displacement = (
-        disp_param.distribution.draw(rng)
-        if disp_param and disp_param.enabled
-        else base.assumptions.displacement_rate
-    )
-    ar_mult = _sampled(by_key, AT_RISK_POPULATION, rng)
-    res_mult = _sampled(by_key, RESOURCE_EFFECTIVENESS, rng)
-    cap_mult = _sampled(by_key, SHELTER_CAPACITY, rng)
-    closure_mult = _sampled(by_key, CLOSURE_REALIZATION, rng)
+    def draw(key: str, point: float) -> np.ndarray:
+        param = by_key.get(key)
+        if param is None or not param.enabled:
+            return np.full(n, point)
+        return param.distribution.draw(streams[key], n)
 
-    regions = [
-        r.model_copy(update={"at_risk_population": r.at_risk_population * ar_mult})
-        for r in base.regions
-    ]
-
-    activated = base.shelters.activated_count
-    unreachable = activated - base.shelters.reachable_activated_count
-    new_unreachable = min(activated, max(0, round(unreachable * closure_mult)))
-    shelters = base.shelters.model_copy(
-        update={
-            "capacity_assumed": base.shelters.capacity_assumed * cap_mult,
-            "reachable_activated_count": activated - new_unreachable,
-        }
-    )
-
-    assumptions = base.assumptions.model_copy(
-        update={
-            "displacement_rate": displacement,
-            "team_capacity": max(1, round(base.assumptions.team_capacity * res_mult)),
-            "boat_capacity": max(1, round(base.assumptions.boat_capacity * res_mult)),
-        }
+    a = base.assumptions
+    flood = np.array([r.flood_exposed for r in base.regions])
+    landslide = np.array([r.landslide_exposed for r in base.regions])
+    effectiveness = draw(RESOURCE_EFFECTIVENESS, 1.0)
+    return Samples(
+        displacement_rate=draw(DISPLACEMENT_RATE, a.displacement_rate),
+        team_capacity=a.team_capacity * effectiveness,
+        boat_capacity=a.boat_capacity * effectiveness,
+        shelter_capacity_factor=draw(SHELTER_CAPACITY, 1.0),
+        closure_severity=draw(CLOSURE_REALIZATION, base.closure_severity),
+        at_risk=np.outer(draw(AT_RISK_POPULATION, 1.0), flood)
+        + np.outer(draw(LANDSLIDE_RISK, 1.0), landslide),
     )
 
-    return base.model_copy(
-        update={"regions": regions, "shelters": shelters, "assumptions": assumptions}
+
+def as_plan(inputs: ScoringInputs) -> Plans:
+    """A single plan as a one-row batch."""
+
+    def row(name: str, dtype: str = "float64") -> np.ndarray:
+        return np.array([[getattr(r, name) for r in inputs.regions]], dtype=dtype)
+
+    return Plans(
+        priority=row("is_priority", "bool"),
+        evacuated=row("is_evacuated", "bool"),
+        shelters_reachable=row("shelters_reachable"),
+        shelters_cut_off=row("shelters_cut_off"),
+        capacity_reachable=row("capacity_reachable"),
+        capacity_cut_off=row("capacity_cut_off"),
+        teams=np.array([inputs.resources.response_teams], dtype="float64"),
+        boats=np.array([inputs.resources.boats], dtype="float64"),
+        even_allocation=np.array([inputs.resources.allocation == "even"]),
+        avoid_cut_off=np.array([inputs.avoid_cut_off_shelters]),
     )

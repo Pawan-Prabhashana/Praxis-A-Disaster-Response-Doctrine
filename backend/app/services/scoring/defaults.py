@@ -1,4 +1,4 @@
-"""Data-driven default lever suggestions, so a new playbook starts smart."""
+"""Data-driven default levers, so a new playbook starts somewhere sensible."""
 
 from __future__ import annotations
 
@@ -6,47 +6,35 @@ import math
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.schemas.playbook import (
-    AccessPolicy,
-    EvacuationPolicy,
-    LeverSet,
-    ResourcePosture,
-)
-from app.services.scoring.gather import _region_facts, shelters_in_regions
+from app.schemas.playbook import LeverSet, ResourcePosture
+from app.services.scoring.gather import ScenarioFacts, choose_shelters, scenario_facts
 from app.services.scoring.models import Assumptions
 
-_TOP_PRIORITY_REGIONS = 3
-_MAX_DEFAULT_SHELTERS = 40
+_COVERAGE_GOAL = 0.6  # prioritise the worst-hit districts until this share is covered
+_MAX_DISTRICTS = 6
+_MAX_SHELTERS = 120
+_SUPPLY_FRACTION = 0.5  # leaves visible headroom in the scorecard
+
+
+def default_levers(facts: ScenarioFacts) -> LeverSet:
+    """The worst-hit districts, shelters shared by need, half the teams needed."""
+    a = Assumptions()
+    total = sum(r.at_risk for r in facts.regions)
+    chosen, covered = [], 0.0
+    for region in sorted(facts.regions, key=lambda r: (-r.at_risk, r.pcode)):
+        if chosen and (covered >= _COVERAGE_GOAL * total or len(chosen) >= _MAX_DISTRICTS):
+            break
+        chosen.append(region.pcode)
+        covered += region.at_risk
+    need = a.displacement_rate * covered * _SUPPLY_FRACTION
+    teams = max(5, math.ceil(need / a.team_capacity))
+    return LeverSet(
+        priority_region_pcodes=chosen,
+        activated_shelter_ids=choose_shelters(facts, chosen, _MAX_SHELTERS),
+        resources=ResourcePosture(response_teams=teams, boats=max(2, math.ceil(teams * 0.4))),
+    )
 
 
 async def suggest_default_levers(session: AsyncSession, *, scenario_id: int) -> LeverSet:
-    """Suggest a sensible starting strategy from the scenario's real data."""
-    a = Assumptions()
-    facts = await _region_facts(session, scenario_id)
-    ranked = sorted(facts, key=lambda f: -f.at_risk_population)
-
-    top = ranked[:_TOP_PRIORITY_REGIONS]
-    priority_pcodes = [f.pcode for f in top]
-    covered_at_risk = sum(f.at_risk_population for f in top)
-    threshold = int(min((f.at_risk_population for f in top), default=0))
-
-    shelters = await shelters_in_regions(
-        session, pcodes=priority_pcodes, limit=_MAX_DEFAULT_SHELTERS
-    )
-    shelter_ids = shelters.ids
-
-    # Suggest a posture that covers ~half the estimated shelter need — enough to
-    # start, leaving visible headroom in the scorecard.
-    people_needing = a.displacement_rate * covered_at_risk
-    teams = max(5, math.ceil((people_needing * 0.5) / a.team_capacity))
-    boats = max(2, math.ceil(teams * 0.4))
-
-    return LeverSet(
-        priority_region_pcodes=priority_pcodes,
-        activated_shelter_ids=shelter_ids,
-        evacuation=EvacuationPolicy(at_risk_threshold=threshold),
-        resources=ResourcePosture(
-            response_teams=teams, boats=boats, allocation="proportional_to_need"
-        ),
-        access=AccessPolicy(avoid_closed_roads=True),
-    )
+    """Suggest a starting strategy for a scenario."""
+    return default_levers(await scenario_facts(session, scenario_id))

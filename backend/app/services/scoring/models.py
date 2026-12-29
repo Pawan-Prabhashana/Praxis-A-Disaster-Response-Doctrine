@@ -13,13 +13,14 @@ from enum import StrEnum
 from pydantic import BaseModel, Field
 
 LEVER_SCHEMA_VERSION = 1
-SCORE_SCHEMA_VERSION = 1
+SCORE_SCHEMA_VERSION = 2
 
 
 class Provenance(StrEnum):
     """Where a metric's inputs come from — surfaced in the UI, never hidden."""
 
     REAL = "real"
+    MODELLED = "modelled"  # rests partly on the risk model's probabilities
     SYNTHETIC = "synthetic"  # derived from flagged sample data (e.g. road closures)
     ASSUMPTION = "assumption"  # derived from a documented planning assumption
 
@@ -28,9 +29,13 @@ class Assumptions(BaseModel):
     """Documented planning assumptions (constants, not real data)."""
 
     displacement_rate: float = 0.15  # fraction of at-risk population needing shelter
-    team_capacity: int = 500  # people supportable per response team
-    boat_capacity: int = 200  # people supportable per boat
+    team_capacity: float = 500  # people supportable per response team
+    boat_capacity: float = 200  # people supportable per boat
     closed_road_buffer_m: int = 500  # shelter unreachable if within this of a closure
+    # Ordering an evacuation moves people early: more of them need a bed, fewer
+    # need rescuing where they are.
+    evacuation_shelter_factor: float = 2.0
+    evacuation_rescue_factor: float = 0.5
     assumed_shelter_capacity: dict[str, int] = Field(
         default_factory=lambda: {
             "school": 500,
@@ -42,24 +47,31 @@ class Assumptions(BaseModel):
 
 
 class RegionInput(BaseModel):
-    """A district (admin level 2) with its real population and at-risk estimate."""
+    """One district: who is in harm's way and which shelters the plan opens there.
+
+    ``at_risk`` is people inside the observed flood mask plus people on
+    landslide-prone slopes weighted by the modelled landslide probability.
+    """
 
     pcode: str
     name: str
     population: int
-    at_risk_population: float  # areal-weighted population inside the flood extent
+    flood_exposed: float
+    landslide_exposed: float
     is_priority: bool
-    is_access_impaired: bool  # a closed road intersects the region (synthetic input)
+    is_evacuated: bool = False
+    is_access_impaired: bool = False  # a closed road crosses the district (inferred)
 
+    # Shelters the plan names, split by whether inferred closures cut them off.
+    shelters_reachable: int = 0
+    shelters_cut_off: int = 0
+    capacity_reachable: float = 0.0
+    capacity_cut_off: float = 0.0
+    capacity_assumed_count: int = 0  # how many used an assumed capacity
 
-class ShelterInputs(BaseModel):
-    """Aggregates over the activated (opened) shelters."""
-
-    activated_count: int
-    capacity_known: float  # summed real (OSM) capacity
-    capacity_assumed: float  # summed assumed capacity for null-capacity shelters
-    assumed_capacity_count: int  # how many activated shelters used an assumption
-    reachable_activated_count: int  # not within buffer of a closed road (synthetic)
+    @property
+    def at_risk_population(self) -> float:
+        return self.flood_exposed + self.landslide_exposed
 
 
 class ResourceInputs(BaseModel):
@@ -75,10 +87,12 @@ class ScoringInputs(BaseModel):
 
     version: int = LEVER_SCHEMA_VERSION
     regions: list[RegionInput]
-    shelters: ShelterInputs
     resources: ResourceInputs
     assumptions: Assumptions = Field(default_factory=Assumptions)
-    uses_synthetic_closures: bool = True
+    # False keeps cut-off shelters open as a hedge against closures being wrong.
+    avoid_cut_off_shelters: bool = True
+    # 1.0 = closures exactly as inferred; the stress test varies this.
+    closure_severity: float = 1.0
 
 
 class SubMetric(BaseModel):

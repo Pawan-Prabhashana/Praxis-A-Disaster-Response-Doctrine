@@ -1,259 +1,256 @@
-"""Resolve a scenario's real data + a playbook's levers into ``ScoringInputs``.
+"""Resolve a scenario's data and a playbook's levers into ``ScoringInputs``.
 
-This is the DB/PostGIS boundary. It does the spatial work (areal-weighted at-risk
-population, shelter reachability vs. closed roads) and returns plain data. The
-pure ``core.score`` never touches the database — Phase 5 will perturb the inputs
-produced here and re-score without changing the core.
+This is the database boundary. Exposure and event risk are precomputed at load
+time (``district_exposure``); only shelter reachability is spatial work here, and
+it is cached per scenario for a few minutes.
 """
 
 from __future__ import annotations
 
+import math
+import time
 from dataclasses import dataclass
 
-from sqlalchemy import ARRAY, Integer, String, bindparam, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.playbook import LeverSet, RegionContext, SheltersInRegions
-from app.services.scoring.models import (
-    Assumptions,
-    RegionInput,
-    ResourceInputs,
-    ScoringInputs,
-    ShelterInputs,
-)
+from app.services.scoring.models import Assumptions, RegionInput, ResourceInputs, ScoringInputs
 
-# Districts (admin level 2) intersecting the flood extent, with areal-weighted
-# at-risk population and whether a closed road crosses them.
-#
-# This query is heavy (ST_Intersection over the detailed flood extent), so its
-# result — which is scenario-level and lever-independent — is memoised per
-# scenario in ``_REGION_FACTS_CACHE``. It runs once, then every preview/score is
-# a pure lookup. (Data is immutable for a running process; restart after a
-# re-``data-load``.)
 _REGIONS_SQL = text(
     """
-    WITH flood AS (
-        SELECT ST_Union(geom) AS g
-        FROM hazard_layer
-        WHERE scenario_id = :sid AND layer_type = 'flood_extent'
-    )
-    SELECT a.pcode,
-           a.name_en,
-           COALESCE(a.population, 0) AS population,
-           ST_Area(a.geom::geography) AS area_m2,
-           ST_Area(ST_Intersection(a.geom, flood.g)::geography) AS flood_m2,
+    SELECT e.district_pcode AS pcode, a.name_en AS name,
+           COALESCE(a.population, 0) AS population, e.flooded_km2,
+           e.exposed_population, e.landslide_prone_population,
+           e.flood_probability, e.landslide_probability,
            EXISTS (
                SELECT 1 FROM road_closure rc
                JOIN road_segment rs ON rs.id = rc.road_segment_id
                WHERE rc.scenario_id = :sid AND ST_Intersects(rs.geom, a.geom)
            ) AS access_impaired
-    FROM admin_region a, flood
-    WHERE a.level = 2 AND ST_Intersects(a.geom, flood.g)
-    ORDER BY a.pcode
+    FROM district_exposure e
+    JOIN admin_region a ON a.pcode = e.district_pcode AND a.level = 2
+    WHERE e.scenario_id = :sid
+    ORDER BY e.district_pcode
     """
 )
 
+# Planar ST_DWithin in degrees so both GIST indexes apply.
+_SHELTERS_SQL = text(
+    """
+    SELECT s.id, s.capacity, s.kind, ds.parent_pcode AS pcode,
+           NOT EXISTS (
+               SELECT 1 FROM road_closure rc
+               JOIN road_segment rs ON rs.id = rc.road_segment_id
+               WHERE rc.scenario_id = :sid AND ST_DWithin(s.geom, rs.geom, :buffer)
+           ) AS reachable
+    FROM shelter s
+    JOIN admin_region ds ON ds.id = s.admin_region_id AND ds.level = 3
+    WHERE ds.parent_pcode IN (
+        SELECT district_pcode FROM district_exposure WHERE scenario_id = :sid
+    )
+    ORDER BY s.id
+    """
+)
+_METERS_PER_DEGREE = 111_320.0
+_CACHE_TTL_S = 300.0
+
 
 @dataclass(frozen=True)
-class _RegionFact:
-    """Cached, lever-independent facts for one district."""
+class RegionFact:
+    """Lever-independent facts for one district in one scenario."""
 
     pcode: str
     name: str
     population: int
-    at_risk_population: float
+    flooded_km2: float
+    flood_exposed: float
+    landslide_exposed: float
+    flood_probability: float
+    landslide_probability: float
     is_access_impaired: bool
 
+    @property
+    def at_risk(self) -> float:
+        return self.flood_exposed + self.landslide_exposed
 
-_REGION_FACTS_CACHE: dict[int, list[_RegionFact]] = {}
+
+@dataclass(frozen=True)
+class ShelterFact:
+    """One candidate shelter."""
+
+    id: int
+    pcode: str
+    capacity: float
+    capacity_is_assumed: bool
+    reachable: bool
 
 
-async def _region_facts(session: AsyncSession, scenario_id: int) -> list[_RegionFact]:
-    """Compute (and memoise) the at-risk facts per district for a scenario."""
-    cached = _REGION_FACTS_CACHE.get(scenario_id)
-    if cached is not None:
-        return cached
-    rows = (await session.execute(_REGIONS_SQL, {"sid": scenario_id})).mappings().all()
-    facts: list[_RegionFact] = []
-    for r in rows:
-        area = float(r["area_m2"]) or 1.0
-        fraction = min(1.0, max(0.0, float(r["flood_m2"]) / area))
-        population = int(r["population"])
-        facts.append(
-            _RegionFact(
-                pcode=r["pcode"],
-                name=r["name_en"],
-                population=population,
-                at_risk_population=population * fraction,
-                is_access_impaired=bool(r["access_impaired"]),
-            )
+@dataclass(frozen=True)
+class ScenarioFacts:
+    """Everything about a scenario that no lever changes."""
+
+    regions: list[RegionFact]
+    shelters: dict[int, ShelterFact]
+
+
+_CACHE: dict[int, tuple[float, ScenarioFacts]] = {}
+
+
+def clear_cache() -> None:
+    """Forget cached scenario facts (tests, and after a reload)."""
+    _CACHE.clear()
+
+
+async def scenario_facts(session: AsyncSession, scenario_id: int) -> ScenarioFacts:
+    """Load (or reuse) a scenario's districts and shelters."""
+    cached = _CACHE.get(scenario_id)
+    if cached is not None and time.monotonic() - cached[0] < _CACHE_TTL_S:
+        return cached[1]
+
+    a = Assumptions()
+    regions = [
+        RegionFact(
+            pcode=r["pcode"],
+            name=r["name"],
+            population=int(r["population"]),
+            flooded_km2=float(r["flooded_km2"]),
+            flood_exposed=float(r["exposed_population"]),
+            landslide_exposed=float(r["landslide_prone_population"])
+            * float(r["landslide_probability"]),
+            flood_probability=float(r["flood_probability"]),
+            landslide_probability=float(r["landslide_probability"]),
+            is_access_impaired=bool(r["access_impaired"]),
         )
-    _REGION_FACTS_CACHE[scenario_id] = facts
+        for r in (await session.execute(_REGIONS_SQL, {"sid": scenario_id})).mappings()
+    ]
+    buffer = a.closed_road_buffer_m / _METERS_PER_DEGREE
+    rows = await session.execute(_SHELTERS_SQL, {"sid": scenario_id, "buffer": buffer})
+    shelters = {
+        r["id"]: ShelterFact(
+            id=r["id"],
+            pcode=r["pcode"],
+            capacity=float(
+                r["capacity"]
+                if r["capacity"] is not None
+                else a.assumed_shelter_capacity.get(
+                    r["kind"], a.assumed_shelter_capacity["default"]
+                )
+            ),
+            capacity_is_assumed=r["capacity"] is None,
+            reachable=bool(r["reachable"]),
+        )
+        for r in rows.mappings()
+    }
+    facts = ScenarioFacts(regions, shelters)
+    _CACHE[scenario_id] = (time.monotonic(), facts)
     return facts
 
 
-# Activated shelters with capacity + reachability vs. closed roads.
-# Uses a planar ST_DWithin (degrees) so both GIST indexes apply — far faster than
-# casting every geometry to geography. The buffer is passed in degrees.
-_SHELTERS_SQL = text(
-    """
-    WITH closed AS (
-        SELECT rs.geom
-        FROM road_closure rc
-        JOIN road_segment rs ON rs.id = rc.road_segment_id
-        WHERE rc.scenario_id = :sid
-    )
-    SELECT s.id, s.capacity, s.kind,
-           NOT EXISTS (
-               SELECT 1 FROM closed
-               WHERE ST_DWithin(s.geom, closed.geom, :buf_deg)
-           ) AS reachable
-    FROM shelter s
-    WHERE s.id = ANY(:ids)
-    """
-).bindparams(bindparam("ids", type_=ARRAY(Integer)))
-
-# Approximate metres-per-degree near the equator, for planar distance thresholds.
-_METERS_PER_DEGREE = 111_320.0
-
-
-async def gather_scoring_inputs(
-    session: AsyncSession,
-    *,
-    scenario_id: int,
-    levers: LeverSet,
-    assumptions: Assumptions | None = None,
-) -> ScoringInputs:
-    """Build the plain ``ScoringInputs`` for a scenario + lever set."""
-    a = assumptions or Assumptions()
+def build_inputs(facts: ScenarioFacts, levers: LeverSet) -> ScoringInputs:
+    """Apply a lever set to a scenario's facts."""
     priority = set(levers.priority_region_pcodes)
+    threshold = levers.evacuation.at_risk_threshold
+    named: dict[str, list[ShelterFact]] = {}
+    for shelter_id in levers.activated_shelter_ids:
+        shelter = facts.shelters.get(shelter_id)
+        if shelter is not None:
+            named.setdefault(shelter.pcode, []).append(shelter)
 
-    facts = await _region_facts(session, scenario_id)
-    regions = [
-        RegionInput(
-            pcode=f.pcode,
-            name=f.name,
-            population=f.population,
-            at_risk_population=f.at_risk_population,
-            is_priority=f.pcode in priority,
-            is_access_impaired=f.is_access_impaired,
+    regions = []
+    for f in facts.regions:
+        shelters = named.get(f.pcode, [])
+        open_ = [s for s in shelters if s.reachable]
+        cut_off = [s for s in shelters if not s.reachable]
+        regions.append(
+            RegionInput(
+                pcode=f.pcode,
+                name=f.name,
+                population=f.population,
+                flood_exposed=f.flood_exposed,
+                landslide_exposed=f.landslide_exposed,
+                is_priority=f.pcode in priority,
+                is_evacuated=f.pcode in priority and 0 < threshold <= f.at_risk,
+                is_access_impaired=f.is_access_impaired,
+                shelters_reachable=len(open_),
+                shelters_cut_off=len(cut_off),
+                capacity_reachable=sum(s.capacity for s in open_),
+                capacity_cut_off=sum(s.capacity for s in cut_off),
+                capacity_assumed_count=sum(s.capacity_is_assumed for s in shelters),
+            )
         )
-        for f in facts
-    ]
-
-    shelters = await _gather_shelters(session, scenario_id, levers.activated_shelter_ids, a)
-
     return ScoringInputs(
         regions=regions,
-        shelters=shelters,
         resources=ResourceInputs(
             response_teams=levers.resources.response_teams,
             boats=levers.resources.boats,
             allocation=levers.resources.allocation,
         ),
-        assumptions=a,
-        uses_synthetic_closures=True,
+        avoid_cut_off_shelters=levers.access.avoid_closed_roads,
     )
 
 
+async def gather_scoring_inputs(
+    session: AsyncSession, *, scenario_id: int, levers: LeverSet
+) -> ScoringInputs:
+    """Build the plain ``ScoringInputs`` for a scenario and lever set."""
+    return build_inputs(await scenario_facts(session, scenario_id), levers)
+
+
 async def region_context(session: AsyncSession, *, scenario_id: int) -> list[RegionContext]:
-    """Candidate priority regions (districts intersecting the flood) with at-risk."""
-    facts = await _region_facts(session, scenario_id)
-    out = [
+    """The scenario's districts, most people at risk first."""
+    facts = await scenario_facts(session, scenario_id)
+    return [
         RegionContext(
             pcode=f.pcode,
             name=f.name,
             population=f.population,
-            at_risk_population=round(f.at_risk_population),
+            at_risk_population=round(f.at_risk),
+            flood_exposed=round(f.flood_exposed),
+            landslide_exposed=round(f.landslide_exposed),
+            flood_probability=round(f.flood_probability, 3),
+            landslide_probability=round(f.landslide_probability, 3),
             is_access_impaired=f.is_access_impaired,
         )
-        for f in facts
+        for f in sorted(facts.regions, key=lambda f: (-f.at_risk, f.pcode))
     ]
-    return sorted(out, key=lambda x: -x.at_risk_population)
 
 
-# Shelters within districts, resolved through the precomputed shelter→DS-division
-# link (level 3) whose parent is the district (level 2). A pure btree join — no
-# per-shelter point-in-polygon — so it is fast even over all 1,659 shelters.
-_SHELTERS_IN_REGIONS_SQL = text(
-    """
-    SELECT s.id
-    FROM shelter s
-    JOIN admin_region ds ON ds.id = s.admin_region_id AND ds.level = 3
-    WHERE ds.parent_pcode = ANY(:pcodes)
-    ORDER BY s.id
-    LIMIT :lim
-    """
-).bindparams(bindparam("pcodes", type_=ARRAY(String)))
+def choose_shelters(facts: ScenarioFacts, pcodes: list[str], limit: int) -> list[int]:
+    """Pick up to ``limit`` shelters, shared between districts by people at risk.
 
-_SHELTERS_COUNT_SQL = text(
+    Within a district, reachable shelters come first, then larger ones. A district
+    with too few candidates passes its unused share to the others.
     """
-    SELECT count(*)
-    FROM shelter s
-    JOIN admin_region ds ON ds.id = s.admin_region_id AND ds.level = 3
-    WHERE ds.parent_pcode = ANY(:pcodes)
-    """
-).bindparams(bindparam("pcodes", type_=ARRAY(String)))
+    at_risk = {f.pcode: f.at_risk for f in facts.regions}
+    pools = {
+        p: sorted(
+            (s for s in facts.shelters.values() if s.pcode == p),
+            key=lambda s: (not s.reachable, -s.capacity, s.id),
+        )
+        for p in dict.fromkeys(pcodes)
+        if p in at_risk
+    }
+    chosen: list[int] = []
+    remaining = limit
+    # Smallest pools first, so what they cannot use flows on to the rest.
+    order = sorted(pools, key=lambda p: (len(pools[p]) / (at_risk[p] + 1), p))
+    for i, pcode in enumerate(order):
+        weight = sum(at_risk[p] for p in order[i:]) or 1.0
+        share = math.ceil(remaining * at_risk[pcode] / weight) if at_risk[pcode] else 0
+        take = pools[pcode][: min(share, remaining)]
+        chosen.extend(s.id for s in take)
+        remaining -= len(take)
+    return sorted(chosen)
 
 
 async def shelters_in_regions(
-    session: AsyncSession, *, pcodes: list[str], limit: int
+    session: AsyncSession, *, scenario_id: int, pcodes: list[str], limit: int
 ) -> SheltersInRegions:
-    """Return candidate shelter ids inside the given regions (capped) and the total."""
-    if not pcodes:
-        return SheltersInRegions(ids=[], total=0)
-    total = int((await session.execute(_SHELTERS_COUNT_SQL, {"pcodes": pcodes})).scalar_one())
-    rows = (await session.execute(_SHELTERS_IN_REGIONS_SQL, {"pcodes": pcodes, "lim": limit})).all()
-    return SheltersInRegions(ids=[int(r[0]) for r in rows], total=total)
-
-
-async def _gather_shelters(
-    session: AsyncSession, scenario_id: int, shelter_ids: list[int], a: Assumptions
-) -> ShelterInputs:
-    if not shelter_ids:
-        return ShelterInputs(
-            activated_count=0,
-            capacity_known=0.0,
-            capacity_assumed=0.0,
-            assumed_capacity_count=0,
-            reachable_activated_count=0,
-        )
-
-    rows = (
-        (
-            await session.execute(
-                _SHELTERS_SQL,
-                {
-                    "sid": scenario_id,
-                    "buf_deg": a.closed_road_buffer_m / _METERS_PER_DEGREE,
-                    "ids": shelter_ids,
-                },
-            )
-        )
-        .mappings()
-        .all()
-    )
-
-    capacity_known = 0.0
-    capacity_assumed = 0.0
-    assumed_count = 0
-    reachable = 0
-    for row in rows:
-        if row["capacity"] is not None:
-            capacity_known += float(row["capacity"])
-        else:
-            kind = row["kind"] or "default"
-            capacity_assumed += a.assumed_shelter_capacity.get(
-                kind, a.assumed_shelter_capacity["default"]
-            )
-            assumed_count += 1
-        if row["reachable"]:
-            reachable += 1
-
-    return ShelterInputs(
-        activated_count=len(rows),
-        capacity_known=capacity_known,
-        capacity_assumed=capacity_assumed,
-        assumed_capacity_count=assumed_count,
-        reachable_activated_count=reachable,
+    """Suggested shelter ids inside the given districts, and how many exist."""
+    facts = await scenario_facts(session, scenario_id)
+    wanted = set(pcodes)
+    return SheltersInRegions(
+        ids=choose_shelters(facts, pcodes, limit),
+        total=sum(s.pcode in wanted for s in facts.shelters.values()),
     )

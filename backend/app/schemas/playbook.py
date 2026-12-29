@@ -13,7 +13,8 @@ from app.services.scoring.models import LEVER_SCHEMA_VERSION, ScoreResult
 class EvacuationPolicy(BaseModel):
     """When a region should evacuate, in explainable real terms."""
 
-    # Regions whose at-risk population is at least this are flagged for evacuation.
+    # Priority districts with at least this many people at risk evacuate early,
+    # which raises shelter need and lowers rescue need there. 0 = no evacuation.
     at_risk_threshold: int = Field(default=0, ge=0)
 
 
@@ -32,7 +33,8 @@ class ResourcePosture(BaseModel):
 
 
 class AccessPolicy(BaseModel):
-    """How the strategy treats road access (closures are synthetic)."""
+    """Whether shelters behind inferred road closures stay shut (True) or open
+    anyway as a hedge against the closures being wrong (False)."""
 
     avoid_closed_roads: bool = True
 
@@ -49,12 +51,21 @@ class LeverSet(BaseModel):
 
 
 class RegionContext(BaseModel):
-    """A candidate priority region with its real population + at-risk estimate."""
+    """A candidate priority district and why it is at risk.
+
+    ``at_risk_population`` is ``flood_exposed`` (people inside the observed flood
+    mask) plus ``landslide_exposed`` (people on landslide-prone slopes times the
+    modelled landslide probability).
+    """
 
     pcode: str
     name: str
     population: int
     at_risk_population: float
+    flood_exposed: float
+    landslide_exposed: float
+    flood_probability: float
+    landslide_probability: float
     is_access_impaired: bool
 
 
