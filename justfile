@@ -157,7 +157,7 @@ prod-logs:
 prod-down:
     {{prod_compose}} down
 
-# Load every scenario into the production database (public data, about five minutes).
+# Load every scenario into the production database (about 450 MB of public data, 5 to 15 minutes).
 prod-data-load:
     {{prod_compose}} run --rm --build loader seed-all
 
