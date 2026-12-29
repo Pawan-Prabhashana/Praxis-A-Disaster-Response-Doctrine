@@ -13,7 +13,7 @@ from app.models.mixins import PrimaryKeyMixin, TimestampMixin
 class AdminRegion(Base, PrimaryKeyMixin, TimestampMixin):
     """A single administrative unit at some level of the COD-AB hierarchy.
 
-    Levels: 0 country → 1 province → 2 district → 3 DS division → 4 GN division.
+    Levels: 0 country → 1 province → 2 district → 3 DS division.
     Regions are linked by ``pcode``/``parent_pcode`` (P-codes are the stable
     HDX identifiers) so the tree can be rebuilt without surrogate-id coupling.
     """

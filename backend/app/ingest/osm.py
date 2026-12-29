@@ -11,7 +11,7 @@ from sqlalchemy import text
 from app.core.logging import get_logger
 from app.db.sync_session import sync_engine, sync_session
 from app.etl.http import CACHE_DIR
-from app.etl.loading import replace_geo_by_source
+from app.etl.loading import prune_missing, upsert_geo
 from app.etl.overpass import (
     BBox,
     amenity_query,
@@ -95,7 +95,10 @@ def run_osm(*, force: bool = False) -> dict[str, int]:
         geometry="geometry",
         crs="EPSG:4326",
     ).drop_duplicates(subset="osm_id")
-    shelter_rows = replace_geo_by_source(shelters, table="shelter", source_id=shelter_source_id)
+    shelter_rows = upsert_geo(shelters, table="shelter", key="osm_id")
+    prune_missing(
+        "shelter", key="osm_id", source_id=shelter_source_id, keep=shelters["osm_id"].tolist()
+    )
 
     # --- Roads ------------------------------------------------------------
     road_payload = _cached_query(
@@ -113,7 +116,10 @@ def run_osm(*, force: bool = False) -> dict[str, int]:
         geometry="geometry",
         crs="EPSG:4326",
     ).drop_duplicates(subset="osm_id")
-    road_rows = replace_geo_by_source(roads, table="road_segment", source_id=road_source_id)
+    road_rows = upsert_geo(roads, table="road_segment", key="osm_id")
+    prune_missing(
+        "road_segment", key="osm_id", source_id=road_source_id, keep=roads["osm_id"].tolist()
+    )
 
     # Link shelters to their DS division (admin level 3) by point-in-polygon.
     with sync_engine.begin() as conn:

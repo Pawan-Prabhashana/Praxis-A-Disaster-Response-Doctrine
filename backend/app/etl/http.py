@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 from tenacity import (
     retry,
-    retry_if_exception_type,
+    retry_if_exception,
     stop_after_attempt,
     wait_exponential,
 )
@@ -34,6 +34,13 @@ class FetchError(RuntimeError):
     """Raised when a real source cannot be fetched after retries."""
 
 
+def _is_transient(exc: BaseException) -> bool:
+    """Retry timeouts, connection errors, 429 and 5xx; other 4xx will not change."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code == 429 or exc.response.status_code >= 500
+    return isinstance(exc, httpx.HTTPError)
+
+
 def _client(timeout: float) -> httpx.Client:
     return httpx.Client(
         headers={"User-Agent": USER_AGENT},
@@ -46,7 +53,7 @@ def _client(timeout: float) -> httpx.Client:
     reraise=True,
     stop=stop_after_attempt(4),
     wait=wait_exponential(multiplier=2, min=2, max=30),
-    retry=retry_if_exception_type((httpx.HTTPError,)),
+    retry=retry_if_exception(_is_transient),
 )
 def _get(url: str, *, timeout: float, params: dict | None = None) -> httpx.Response:
     with _client(timeout) as client:
@@ -75,7 +82,7 @@ def fetch_text(url: str, *, params: dict | None = None, timeout: float = 60.0) -
     reraise=True,
     stop=stop_after_attempt(4),
     wait=wait_exponential(multiplier=2, min=2, max=30),
-    retry=retry_if_exception_type((httpx.HTTPError,)),
+    retry=retry_if_exception(_is_transient),
 )
 def _download_stream(url: str, dest: Path, *, timeout: float) -> None:
     with _client(timeout) as client, client.stream("GET", url) as response:
