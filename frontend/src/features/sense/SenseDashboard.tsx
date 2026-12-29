@@ -12,7 +12,7 @@ import {
   useScenarioDetail,
   useShelters,
 } from "@/features/sense/hooks";
-import { computeKpis } from "@/features/sense/kpis";
+import { roadLengths } from "@/features/sense/kpis";
 import type { LayerKey } from "@/features/sense/layers";
 import { MapCanvas, type MapData } from "@/features/sense/map/MapCanvas";
 import { ContextPanel } from "@/features/sense/panels/ContextPanel";
@@ -37,36 +37,29 @@ export function SenseDashboard() {
 
   const detail = useScenarioDetail(slug);
   const adminChoropleth = useAdminRegions(slug, adminLevel);
-  const adminDistricts = useAdminRegions(slug, 2); // stable basis for KPIs
   const hazards = useHazardLayers(slug);
   const shelters = useShelters(slug);
   const incidents = useIncidents(slug);
   const roads = useRoads(slug);
   const rivers = useRivers(slug);
 
-  const flood = useMemo(
-    () => ({
+  const { flood, landslide, observedLandslides } = useMemo(() => {
+    const ofType = (type: string) => ({
       type: "FeatureCollection" as const,
-      features: (hazards.data?.features ?? []).filter(
-        (f) => f.properties.layer_type === "flood_extent",
-      ),
-    }),
-    [hazards.data],
-  );
-  const landslide = useMemo(
-    () => ({
-      type: "FeatureCollection" as const,
-      features: (hazards.data?.features ?? []).filter(
-        (f) => f.properties.layer_type === "landslide_susceptibility",
-      ),
-    }),
-    [hazards.data],
-  );
+      features: (hazards.data?.features ?? []).filter((f) => f.properties.layer_type === type),
+    });
+    return {
+      flood: ofType("flood_extent"),
+      landslide: ofType("landslide_susceptibility"),
+      observedLandslides: ofType("landslide_observed"),
+    };
+  }, [hazards.data]);
 
   const mapData: MapData = {
     admin: adminChoropleth.data,
     flood,
     landslide,
+    observedLandslides,
     roads: roads.data,
     shelters: shelters.data,
     incidents: incidents.data,
@@ -75,36 +68,29 @@ export function SenseDashboard() {
 
   const counts: Partial<Record<LayerKey, number | undefined>> = {
     admin: adminChoropleth.data?.features.length,
-    flood: flood.features.length,
-    landslide: landslide.features.length,
+    flood: hazards.data ? flood.features.length : undefined,
+    landslide: hazards.data ? landslide.features.length : undefined,
+    observedLandslides: hazards.data ? observedLandslides.features.length : undefined,
     roads: roads.data?.features.length,
     shelters: shelters.data?.features.length,
     incidents: incidents.data?.features.length,
     rivers: rivers.data?.features.length,
   };
 
-  const kpis = useMemo(
-    () =>
-      computeKpis({
-        adminLevel2: adminDistricts.data,
-        incidents: incidents.data,
-        shelters: shelters.data,
-        roads: roads.data,
-      }),
-    [adminDistricts.data, incidents.data, shelters.data, roads.data],
-  );
+  const lengths = useMemo(() => (roads.data ? roadLengths(roads.data) : null), [roads.data]);
 
   const bbox = useMemo<[number, number, number, number] | null>(() => {
     const b = detail.data?.bbox;
     return b ? [b.min_lon, b.min_lat, b.max_lon, b.max_lat] : null;
   }, [detail.data]);
 
-  const kpisLoading = adminDistricts.isLoading || incidents.isLoading || roads.isLoading;
-
   const [leftOpen, setLeftOpen] = useState(true);
   // Context panel starts open showing LIVE regional conditions; selecting a
   // feature swaps it to that feature's detail.
   const [rightOpen, setRightOpen] = useState(true);
+  // A feature from the previous scenario must not stay open.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the scenario changes
+  useEffect(() => clearSelection(), [slug, clearSelection]);
   // Open the context panel automatically when a feature is selected.
   useEffect(() => {
     if (selected) setRightOpen(true);
@@ -131,12 +117,12 @@ export function SenseDashboard() {
   }
 
   return (
-    <div className="flex h-full flex-col gap-3 p-3">
-      <KpiStrip kpis={kpis} isLoading={kpisLoading} />
+    <div className="flex flex-col gap-3 p-3 lg:h-full">
+      <KpiStrip totals={detail.data?.summary} roads={lengths} />
 
-      <div className="flex min-h-0 flex-1 gap-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
         {leftOpen && (
-          <aside className="hidden w-72 shrink-0 overflow-hidden rounded-lg border border-border bg-surface md:block">
+          <aside className="order-2 shrink-0 overflow-hidden rounded-lg border border-border bg-surface lg:order-none lg:w-72">
             <LayerPanel
               visibility={visibility}
               counts={counts}
@@ -151,7 +137,7 @@ export function SenseDashboard() {
           </aside>
         )}
 
-        <div className="relative min-w-0 flex-1 overflow-hidden rounded-lg border border-border">
+        <div className="relative h-[60dvh] min-w-0 overflow-hidden rounded-lg border border-border lg:h-auto lg:flex-1">
           <MapCanvas
             key={theme}
             theme={theme}
@@ -168,7 +154,7 @@ export function SenseDashboard() {
             type="button"
             onClick={() => setLeftOpen((v) => !v)}
             aria-label={t("sense.toggleLayers")}
-            className="absolute left-3 top-3 z-10 hidden items-center gap-1.5 rounded-md border border-border bg-surface/90 px-2.5 py-1.5 text-2xs font-medium text-foreground shadow-e2 backdrop-blur transition-colors hover:bg-accent md:flex"
+            className="absolute left-3 top-3 z-10 hidden items-center gap-1.5 rounded-md border border-border bg-surface/90 px-2.5 py-1.5 text-2xs font-medium text-foreground shadow-e2 backdrop-blur transition-colors hover:bg-accent lg:flex"
           >
             <Layers3 className="h-3.5 w-3.5" />
             {leftOpen ? t("sense.hidePanel") : t("sense.showLayers")}
@@ -189,8 +175,7 @@ export function SenseDashboard() {
         {rightOpen && (
           <aside
             className={cn(
-              "w-80 shrink-0 overflow-hidden rounded-lg border border-border bg-surface",
-              "hidden lg:block",
+              "order-1 shrink-0 overflow-hidden rounded-lg border border-border bg-surface lg:order-none lg:w-80",
             )}
           >
             <ContextPanel

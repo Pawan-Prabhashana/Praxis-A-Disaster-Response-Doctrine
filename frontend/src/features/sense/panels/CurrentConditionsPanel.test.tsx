@@ -80,7 +80,7 @@ describe("CurrentConditionsPanel", () => {
     render(<CurrentConditionsPanel slug="2017-sw-monsoon-kalu-ganga" />);
 
     expect(screen.getByText(/^offline$/i)).toBeInTheDocument();
-    expect(screen.getByText(/you're offline/i)).toBeInTheDocument();
+    expect(screen.getByText(/you are offline/i)).toBeInTheDocument();
   });
 
   it("shows an error message when nothing can be served", () => {

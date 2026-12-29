@@ -1,46 +1,18 @@
-/**
- * Pure KPI computation from loaded FeatureCollections. No React, no network —
- * unit-tested directly. Every KPI traces to real loaded data; the closed-roads
- * figure is derived from the (synthetic) closure flag and is marked as sample
- * in the UI.
- */
-
-import type {
-  AdminProps,
-  GeoFeature,
-  GeoFeatureCollection,
-  IncidentProps,
-  RoadProps,
-  ShelterProps,
-} from "@/lib/api";
-
-export interface SenseKpis {
-  districts: number;
-  population: number;
-  incidents: number;
-  shelters: number;
-  shelterCapacityKnown: number;
-  shelterCapacityCount: number;
-  roadsKm: number;
-  closedRoadsKm: number;
-}
+import type { GeoFeature, GeoFeatureCollection, RoadProps } from "@/lib/api";
 
 const EARTH_RADIUS_KM = 6371;
-
-function toRad(deg: number): number {
-  return (deg * Math.PI) / 180;
-}
+const toRad = (deg: number): number => (deg * Math.PI) / 180;
 
 function haversineKm(a: [number, number], b: [number, number]): number {
   const dLat = toRad(b[1] - a[1]);
   const dLon = toRad(b[0] - a[0]);
-  const lat1 = toRad(a[1]);
-  const lat2 = toRad(b[1]);
-  const h = Math.sin(dLat / 2) ** 2 + Math.sin(dLon / 2) ** 2 * Math.cos(lat1) * Math.cos(lat2);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.sin(dLon / 2) ** 2 * Math.cos(toRad(a[1])) * Math.cos(toRad(b[1]));
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(h));
 }
 
-/** Length in km of a GeoJSON LineString / MultiLineString feature. */
+/** Length in km of a LineString or MultiLineString road. */
 export function featureLengthKm(feature: GeoFeature<RoadProps>): number {
   const { type, coordinates } = feature.geometry;
   const lines: number[][][] =
@@ -62,36 +34,18 @@ export function featureLengthKm(feature: GeoFeature<RoadProps>): number {
   return total;
 }
 
-export function computeKpis(input: {
-  adminLevel2: GeoFeatureCollection<AdminProps> | undefined;
-  incidents: GeoFeatureCollection<IncidentProps> | undefined;
-  shelters: GeoFeatureCollection<ShelterProps> | undefined;
-  roads: GeoFeatureCollection<RoadProps> | undefined;
-}): SenseKpis {
-  const adminFeatures = input.adminLevel2?.features ?? [];
-  const shelterFeatures = input.shelters?.features ?? [];
-  const roadFeatures = input.roads?.features ?? [];
+export interface RoadLengths {
+  totalKm: number;
+  closedKm: number;
+}
 
-  const capacities = shelterFeatures
-    .map((f) => f.properties.capacity)
-    .filter((c): c is number => typeof c === "number");
-
-  let roadsKm = 0;
-  let closedRoadsKm = 0;
-  for (const road of roadFeatures) {
+export function roadLengths(roads: GeoFeatureCollection<RoadProps> | undefined): RoadLengths {
+  let totalKm = 0;
+  let closedKm = 0;
+  for (const road of roads?.features ?? []) {
     const km = featureLengthKm(road);
-    roadsKm += km;
-    if (road.properties.closed) closedRoadsKm += km;
+    totalKm += km;
+    if (road.properties.closed) closedKm += km;
   }
-
-  return {
-    districts: adminFeatures.length,
-    population: adminFeatures.reduce((sum, f) => sum + (f.properties.population ?? 0), 0),
-    incidents: input.incidents?.features.length ?? 0,
-    shelters: shelterFeatures.length,
-    shelterCapacityKnown: capacities.reduce((a, b) => a + b, 0),
-    shelterCapacityCount: capacities.length,
-    roadsKm,
-    closedRoadsKm,
-  };
+  return { totalKm, closedKm };
 }

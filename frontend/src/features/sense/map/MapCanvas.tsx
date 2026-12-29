@@ -24,7 +24,8 @@ const EMPTY_FC: GeoFeatureCollection<never> = { type: "FeatureCollection", featu
 const LAYER_VISIBILITY: Record<LayerKey, string[]> = {
   admin: ["admin-fill", "admin-line"],
   flood: ["flood-fill", "flood-line"],
-  landslide: ["landslide-fill", "landslide-line"],
+  landslide: ["landslide-fill"],
+  observedLandslides: ["observed-landslides-fill", "observed-landslides-outline"],
   roads: ["roads-line", "roads-closed"],
   shelters: ["shelter-clusters", "shelter-cluster-count", "shelter-point"],
   incidents: ["incidents-circle"],
@@ -35,6 +36,7 @@ export interface MapData {
   admin?: GeoFeatureCollection<AdminProps> | undefined;
   flood?: GeoFeatureCollection<HazardProps> | undefined;
   landslide?: GeoFeatureCollection<HazardProps> | undefined;
+  observedLandslides?: GeoFeatureCollection<HazardProps> | undefined;
   roads?: GeoFeatureCollection<RoadProps> | undefined;
   shelters?: GeoFeatureCollection<ShelterProps> | undefined;
   incidents?: GeoFeatureCollection<IncidentProps> | undefined;
@@ -68,7 +70,16 @@ function ensureLayers(map: maplibregl.Map, colors: MapColors): void {
     }
   };
 
-  for (const id of ["admin", "flood", "landslide", "roads", "incidents", "rivers", "selection"]) {
+  for (const id of [
+    "admin",
+    "flood",
+    "landslide",
+    "observed-landslides",
+    "roads",
+    "incidents",
+    "rivers",
+    "selection",
+  ]) {
     addSource(`src-${id}`);
   }
   addSource("src-shelters", true);
@@ -88,13 +99,13 @@ function ensureLayers(map: maplibregl.Map, colors: MapColors): void {
         ["linear"],
         ["coalesce", ["get", "population"], 0],
         0,
-        withAlpha(colors, "primary", 0.05),
+        withAlpha(colors, "muted-foreground", 0.04),
         250000,
-        withAlpha(colors, "primary", 0.18),
+        withAlpha(colors, "muted-foreground", 0.1),
         600000,
-        withAlpha(colors, "primary", 0.34),
+        withAlpha(colors, "muted-foreground", 0.2),
         1200000,
-        withAlpha(colors, "primary", 0.55),
+        withAlpha(colors, "muted-foreground", 0.34),
       ],
     },
   });
@@ -116,36 +127,34 @@ function ensureLayers(map: maplibregl.Map, colors: MapColors): void {
     id: "flood-line",
     type: "line",
     source: "src-flood",
-    paint: { "line-color": colors["signal-info"], "line-width": 0.8, "line-opacity": 0.8 },
+    paint: {
+      "line-color": colors["signal-info"],
+      "line-width": 0.8,
+      // Outlines would make thousands of small patches look bigger at island scale.
+      "line-opacity": ["interpolate", ["linear"], ["zoom"], 8, 0, 10, 0.8],
+    },
   });
 
-  // --- Landslide susceptibility (SYNTHETIC: translucent + dashed outline) ---
+  // --- Landslide-prone slopes, then the slides that were seen ---
   add({
     id: "landslide-fill",
     type: "fill",
     source: "src-landslide",
-    paint: {
-      "fill-color": [
-        "interpolate",
-        ["linear"],
-        ["coalesce", ["get", "severity_class"], 1],
-        1,
-        withAlpha(colors, "signal-warn", 0.12),
-        3,
-        withAlpha(colors, "signal-warn", 0.3),
-      ],
-    },
+    paint: { "fill-color": withAlpha(colors, "hazard-landslide", 0.28) },
   });
   add({
-    id: "landslide-line",
+    id: "observed-landslides-fill",
+    type: "fill",
+    source: "src-observed-landslides",
+    paint: { "fill-color": colors["hazard-landslide"], "fill-opacity": 0.95 },
+  });
+  // Scars are too small to see at island scale, so thicken them until zoomed in.
+  add({
+    id: "observed-landslides-outline",
     type: "line",
-    source: "src-landslide",
-    paint: {
-      "line-color": colors["signal-warn"],
-      "line-width": 1,
-      "line-dasharray": [2, 2],
-      "line-opacity": 0.7,
-    },
+    source: "src-observed-landslides",
+    maxzoom: 11,
+    paint: { "line-color": colors["hazard-landslide"], "line-width": 1.6 },
   });
 
   // --- Roads (base subtle; closed emphasized + dashed = synthetic) ---
@@ -197,7 +206,7 @@ function ensureLayers(map: maplibregl.Map, colors: MapColors): void {
     filter: ["has", "point_count"],
     paint: {
       "circle-color": withAlpha(colors, "signal-ok", 0.75),
-      "circle-radius": ["step", ["get", "point_count"], 12, 25, 16, 100, 22],
+      "circle-radius": ["step", ["get", "point_count"], 9, 25, 12, 100, 16],
       "circle-stroke-width": 1,
       "circle-stroke-color": withAlpha(colors, "background", 0.7),
     },
@@ -209,7 +218,7 @@ function ensureLayers(map: maplibregl.Map, colors: MapColors): void {
     filter: ["has", "point_count"],
     layout: {
       "text-field": ["get", "point_count_abbreviated"],
-      "text-font": ["Open Sans Semibold"],
+      "text-font": ["Open Sans Bold"],
       "text-size": 11,
     },
     paint: { "text-color": colors["signal-ok-foreground"] },
@@ -378,6 +387,7 @@ export function MapCanvas({
     setData(map, "src-admin", data.admin);
     setData(map, "src-flood", data.flood);
     setData(map, "src-landslide", data.landslide);
+    setData(map, "src-observed-landslides", data.observedLandslides);
     setData(map, "src-roads", data.roads);
     setData(map, "src-shelters", data.shelters);
     setData(map, "src-incidents", data.incidents);
@@ -409,16 +419,13 @@ export function MapCanvas({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !bbox) return;
-    const fit = () =>
-      map.fitBounds(
-        [
-          [bbox[0], bbox[1]],
-          [bbox[2], bbox[3]],
-        ],
-        { padding: 48, duration: 600 },
-      );
-    if (map.isStyleLoaded()) fit();
-    else map.once("load", fit);
+    map.fitBounds(
+      [
+        [bbox[0], bbox[1]],
+        [bbox[2], bbox[3]],
+      ],
+      { padding: 48, duration: 600 },
+    );
   }, [bbox]);
 
   return (

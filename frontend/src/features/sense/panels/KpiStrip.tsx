@@ -1,85 +1,62 @@
 import { useTranslation } from "react-i18next";
 
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { SenseKpis } from "@/features/sense/kpis";
+import type { RoadLengths } from "@/features/sense/kpis";
+import type { ScenarioTotals } from "@/lib/api";
 
-interface KpiStripProps {
-  kpis: SenseKpis | null;
-  isLoading: boolean;
-}
+const nf = (v: number) => Math.round(v).toLocaleString();
 
-function KpiCard({
-  label,
-  value,
-  sub,
-  sample,
-}: {
-  label: string;
-  value: string;
-  sub?: string;
-  sample?: boolean;
-}) {
+function Kpi({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
-    <Card className="min-w-[9.5rem] flex-1 px-4 py-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
-          {label}
-        </span>
-        {sample && <Badge variant="warn">sample</Badge>}
-      </div>
-      <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-foreground">
-        {value}
-      </div>
-      {sub && <div className="mt-0.5 text-2xs text-muted-foreground">{sub}</div>}
-    </Card>
+    <div className="min-w-[10rem] flex-1 px-4 py-2.5">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 text-xl font-semibold tabular-nums text-foreground">{value}</dd>
+      <dd className="text-2xs text-muted-foreground">{sub}</dd>
+    </div>
   );
 }
 
-export function KpiStrip({ kpis, isLoading }: KpiStripProps) {
+interface KpiStripProps {
+  totals: ScenarioTotals | undefined;
+  roads: RoadLengths | null;
+}
+
+/** Headline figures for the scenario, computed by the API over its districts. */
+export function KpiStrip({ totals, roads }: KpiStripProps) {
   const { t } = useTranslation();
-
-  if (isLoading || !kpis) {
-    return (
-      <div className="flex gap-3 overflow-x-auto">
-        {Array.from({ length: 5 }).map((_, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length skeletons
-          <Skeleton key={i} className="h-[4.75rem] min-w-[9.5rem] flex-1" />
-        ))}
-      </div>
-    );
-  }
-
-  const nf = (n: number) => n.toLocaleString();
-  const capacitySub =
-    kpis.shelterCapacityCount > 0
-      ? t("sense.kpi.capacitySub", {
-          capacity: nf(kpis.shelterCapacityKnown),
-          sites: nf(kpis.shelterCapacityCount),
-        })
-      : t("sense.kpi.capacityUnknown");
-
+  if (!totals) return <Skeleton className="h-[4.75rem] w-full shrink-0" />;
+  const hasLosses = totals.deaths != null;
   return (
-    <div className="flex gap-3 overflow-x-auto pb-1">
-      <KpiCard label={t("sense.kpi.districts")} value={nf(kpis.districts)} />
-      <KpiCard
+    <dl className="flex shrink-0 divide-x divide-border overflow-x-auto rounded-lg border border-border bg-surface">
+      <Kpi
         label={t("sense.kpi.population")}
-        value={nf(kpis.population)}
-        sub={t("sense.kpi.populationSub")}
+        value={nf(totals.population)}
+        sub={t("sense.kpi.populationSub", { count: totals.districts })}
       />
-      <KpiCard
-        label={t("sense.kpi.incidents")}
-        value={nf(kpis.incidents)}
-        sub={t("sense.kpi.incidentsSub")}
+      <Kpi
+        label={t("sense.kpi.flood")}
+        value={nf(totals.flood_exposed)}
+        sub={t("sense.kpi.floodSub", { km2: nf(totals.flooded_km2) })}
       />
-      <KpiCard label={t("sense.kpi.shelters")} value={nf(kpis.shelters)} sub={capacitySub} />
-      <KpiCard
+      <Kpi
+        label={t("sense.kpi.landslide")}
+        value={nf(totals.landslide_exposed)}
+        sub={t("sense.kpi.landslideSub")}
+      />
+      <Kpi
+        label={t("sense.kpi.losses")}
+        value={hasLosses ? nf((totals.deaths ?? 0) + (totals.missing ?? 0)) : "—"}
+        sub={
+          hasLosses
+            ? t("sense.kpi.lossesSub", { affected: nf(totals.affected ?? 0) })
+            : t("sense.kpi.lossesNone")
+        }
+      />
+      <Kpi
         label={t("sense.kpi.roads")}
-        value={`${nf(Math.round(kpis.roadsKm))} km`}
-        sub={t("sense.kpi.roadsClosed", { km: nf(Math.round(kpis.closedRoadsKm)) })}
-        sample
+        value={roads ? `${nf(roads.closedKm)} km` : "—"}
+        sub={roads ? t("sense.kpi.roadsClosed", { km: nf(roads.totalKm) }) : ""}
       />
-    </div>
+    </dl>
   );
 }

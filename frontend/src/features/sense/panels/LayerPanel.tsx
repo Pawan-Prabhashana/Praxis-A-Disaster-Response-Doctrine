@@ -23,7 +23,7 @@ function Swatch({ layer }: { layer: LayerKey }) {
       return (
         <span
           className={cn(base, "rounded-sm")}
-          style={{ background: "hsl(var(--primary) / 0.45)" }}
+          style={{ background: "hsl(var(--muted-foreground) / 0.45)" }}
         />
       );
     case "flood":
@@ -43,6 +43,8 @@ function Swatch({ layer }: { layer: LayerKey }) {
           }}
         />
       );
+    case "observedLandslides":
+      return <span className={cn(base, "rounded-sm bg-hazard-landslide")} />;
     case "roads":
       return (
         <span className="inline-flex h-3 w-3 items-center">
@@ -107,7 +109,7 @@ export function LayerPanel({
 
       <div className="flex-1 overflow-y-auto p-2">
         <ul className="flex flex-col gap-0.5">
-          {LAYER_DEFS.map((def) => {
+          {LAYER_DEFS.filter((def) => counts[def.key] !== 0 || def.key === "flood").map((def) => {
             const on = visibility[def.key];
             const count = counts[def.key];
             return (
@@ -129,8 +131,12 @@ export function LayerPanel({
                   <span className="flex flex-1 flex-col">
                     <span className="flex items-center gap-1.5">
                       <span className="text-sm font-medium text-foreground">{t(def.labelKey)}</span>
-                      {def.synthetic && <Badge variant="warn">sample</Badge>}
-                      {def.partialSynthetic && <Badge variant="outline">partial sample</Badge>}
+                      {def.synthetic && (
+                        <Badge variant="warn">{t("sense.provenance.sample")}</Badge>
+                      )}
+                      {def.partialSynthetic && (
+                        <Badge variant="outline">{t("sense.layers.partial")}</Badge>
+                      )}
                     </span>
                     <span className="text-2xs text-muted-foreground">
                       {t(def.noteKey, { year })}

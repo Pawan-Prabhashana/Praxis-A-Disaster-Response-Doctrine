@@ -31,23 +31,23 @@ function renderPanel(overrides: Partial<Parameters<typeof LayerPanel>[0]> = {}) 
 }
 
 describe("LayerPanel", () => {
-  it("marks roads as partial sample (inferred closures)", () => {
+  it("marks roads as part inferred", () => {
     renderPanel();
     const roads = screen.getByRole("switch", { name: /road network/i });
-    expect(within(roads).getByText(/partial sample/i)).toBeInTheDocument();
+    expect(within(roads).getByText(/part inferred/i)).toBeInTheDocument();
   });
 
-  it("does not tag the now-real landslide layer as sample", () => {
+  it("does not mark observed layers as inferred", () => {
     renderPanel();
-    // Landslide is now the REAL NASA susceptibility layer (not a synthetic sample).
-    const landslide = screen.getByRole("switch", { name: /landslide susceptibility/i });
-    expect(within(landslide).queryByText(/^sample$/i)).not.toBeInTheDocument();
+    for (const name of [/landslide-prone slopes/i, /historical incidents/i]) {
+      const layer = screen.getByRole("switch", { name });
+      expect(within(layer).queryByText(/inferred/i)).not.toBeInTheDocument();
+    }
   });
 
-  it("does not tag a real layer as sample", () => {
-    renderPanel();
-    const incidents = screen.getByRole("switch", { name: /historical incidents/i });
-    expect(within(incidents).queryByText(/sample/i)).not.toBeInTheDocument();
+  it("leaves out a layer that the scenario does not have", () => {
+    renderPanel({ counts: { roads: 10, observedLandslides: 0 } });
+    expect(screen.queryByRole("switch", { name: /observed landslides/i })).not.toBeInTheDocument();
   });
 
   it("calls onToggle with the layer key when a layer is clicked", async () => {

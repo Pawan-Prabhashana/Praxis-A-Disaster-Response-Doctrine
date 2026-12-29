@@ -10,6 +10,7 @@ export type LayerKey =
   | "admin"
   | "flood"
   | "landslide"
+  | "observedLandslides"
   | "roads"
   | "shelters"
   | "incidents"
@@ -55,6 +56,14 @@ export const LAYER_DEFS: readonly LayerDef[] = [
     partialSynthetic: false,
   },
   {
+    key: "observedLandslides",
+    labelKey: "sense.layers.landslideObserved",
+    noteKey: "sense.layers.landslideObservedNote",
+    defaultVisible: true,
+    synthetic: false,
+    partialSynthetic: false,
+  },
+  {
     key: "roads",
     labelKey: "sense.layers.roads",
     noteKey: "sense.layers.roadsNote",
@@ -66,7 +75,7 @@ export const LAYER_DEFS: readonly LayerDef[] = [
     key: "shelters",
     labelKey: "sense.layers.shelters",
     noteKey: "sense.layers.sheltersNote",
-    defaultVisible: true,
+    defaultVisible: false,
     synthetic: false,
     partialSynthetic: false,
   },
