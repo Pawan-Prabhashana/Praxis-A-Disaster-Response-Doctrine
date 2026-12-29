@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: praxis
+          POSTGRES_PASSWORD: praxis
+          POSTGRES_DB: praxis
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U praxis"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --extra etl --extra ml --extra dev
+      - name: Lint
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: Unit tests
+        run: uv run pytest
+      - name: Migrations apply, reverse and re-apply
+        run: |
+          uv run alembic upgrade head
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+      - name: Loader tests against PostGIS
+        run: uv run pytest -o addopts="-ra -q" -m integration tests/integration/test_loading.py
+
+  model:
+    # Training is deterministic, so retraining must reproduce the committed files.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --extra etl --extra ml
+      - name: Retrain and compare with the published scores
+        run: uv run python -m app.cli ml train --check
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run test
+      - run: npm run build
+
+  images:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the production stack
+        run: |
+          sed 's/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=ci/' .env.prod.example > .env.prod
+          docker compose -p praxis-prod -f docker-compose.prod.yml --env-file .env.prod up -d --build --wait
+      - name: Smoke test through nginx
+        run: |
+          curl -fsS localhost:8080/health
+          curl -fsS localhost:8080/api/v1/risk/model > /dev/null
+          curl -fsS "localhost:8080/api/v1/risk/replay?start=2025-11-25&end=2025-12-01" | grep -q "Nuwara Eliya"
+          curl -fsS localhost:8080/risk | grep -q '<div id="root">'
+      - if: failure()
+        run: docker compose -p praxis-prod -f docker-compose.prod.yml --env-file .env.prod logs
