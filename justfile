@@ -17,9 +17,9 @@ default:
 setup: setup-backend setup-frontend
 
 # Install backend dependencies (creates .venv via uv).
-# `dev` = test/lint; `etl` = GeoPandas/Typer CLI used by `just data-load`.
+# `dev` = test/lint; `etl` = GeoPandas/Typer CLI; `ml` = model training.
 setup-backend:
-    cd {{backend}} && uv sync --extra dev --extra etl
+    cd {{backend}} && uv sync --extra dev --extra etl --extra ml
 
 # Install frontend dependencies.
 setup-frontend:
@@ -74,34 +74,35 @@ dev:
 
 # --- Data -------------------------------------------------------------------
 
-# Full data load for ONE scenario (default: 2017). Pass another with
-# `just data-load scenario=2016-may-kelani-floods`.
+# Load ONE scenario (default: 2017), e.g. `just data-load 2025-nov-cyclone-ditwah`.
 data-load scenario="":
     cd {{backend}} && uv run python -m app.cli seed-scenario {{ if scenario != "" { "--scenario " + scenario } else { "" } }}
 
-# Full data load for EVERY registered scenario (2017 + 2016).
+# Load every scenario whose sources are available (about 5 minutes).
 data-load-all:
     cd {{backend}} && uv run python -m app.cli seed-all
 
-# Honesty dashboard: row counts per table with source and real/synthetic status.
+# Row counts per table with source and real/synthetic status.
 data-report:
     cd {{backend}} && uv run python -m app.cli data-report
 
-# Build the NATIONAL training-data foundation (impact_record, district weather,
-# static features, real landslide). Resumable + quota-aware; re-run to continue
-# a weather download that hit the daily cap. Needs admin loaded (`just data-load`).
-data-national:
-    cd {{backend}} && uv run python -m app.cli data-national
-
-# Report the national dataset: coverage, missingness, base rates, crosswalk rate.
+# Coverage and missingness of the national loss record.
 dataset-report:
     cd {{backend}} && uv run python -m app.cli dataset-report
 
-# Reproducible demo: (re)create the two showcase playbooks + fixed-seed stress
-# runs so the robustness reversal and inverted-alignment insight always appear.
-# Idempotent; requires `just data-load` to have run first.
+# Create the two showcase playbooks per scenario, with stress runs and reviews.
 demo-seed:
     cd {{backend}} && uv run python -m app.cli demo-seed
+
+# --- Risk model -------------------------------------------------------------
+
+# Cross-validate, refit and write the model artefacts (under a minute, no network).
+ml-train:
+    cd {{backend}} && uv run --extra ml python -m app.cli ml train
+
+# Rebuild the packaged training data from its public sources (downloads ~200 MB).
+ml-build-data:
+    cd {{backend}} && uv run --extra etl python -m app.cli ml build-data
 
 # --- Quality ----------------------------------------------------------------
 
