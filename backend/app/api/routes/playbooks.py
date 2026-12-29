@@ -6,7 +6,7 @@ import secrets
 from functools import partial
 from typing import Annotated
 
-from anyio import to_thread
+from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,18 +24,22 @@ from app.schemas.playbook import (
 )
 from app.schemas.stress import StressRunRead, StressTestRequest
 from app.services.scoring.core import score
-from app.services.scoring.defaults import suggest_default_levers
+from app.services.scoring.defaults import default_levers, suggest_default_levers
 from app.services.scoring.gather import (
     gather_scoring_inputs,
     region_context,
+    scenario_facts,
     shelters_in_regions,
 )
 from app.services.scoring.models import ScoreResult
+from app.services.scoring.optimize import OptimizeRequest, OptimizeResult, optimize
 from app.services.scoring.stress import StressResult, run_stress_test
 from app.services.scoring.uncertainty import UncertaintyConfig, default_uncertainty_config
 
 _MAX_SHELTER_ACTIVATION = 500
 _MAX_SEED = 2_147_483_647
+# A search takes seconds of CPU; run at most two at once.
+_SEARCH_LIMIT = CapacityLimiter(2)
 
 router = APIRouter(prefix="/scenarios/{slug}", tags=["playbooks"])
 
@@ -95,15 +99,18 @@ async def playbook_context(slug: str, session: SessionDep) -> list[RegionContext
 @router.get(
     "/shelters-in-regions",
     response_model=SheltersInRegions,
-    summary="Candidate shelter ids within the given regions",
+    summary="Suggested shelters within the given regions, shared by need",
 )
 async def shelters_in_regions_endpoint(
     slug: str, session: SessionDep, pcodes: str = "", limit: int = _MAX_SHELTER_ACTIVATION
 ) -> SheltersInRegions:
-    await _scenario_id(slug, session)
+    scenario_id = await _scenario_id(slug, session)
     codes = [c for c in (p.strip() for p in pcodes.split(",")) if c]
     return await shelters_in_regions(
-        session, pcodes=codes, limit=min(limit, _MAX_SHELTER_ACTIVATION)
+        session,
+        scenario_id=scenario_id,
+        pcodes=codes,
+        limit=max(0, min(limit, _MAX_SHELTER_ACTIVATION)),
     )
 
 
@@ -115,6 +122,26 @@ async def shelters_in_regions_endpoint(
 async def preview_score(slug: str, levers: LeverSet, session: SessionDep) -> ScoreResult:
     scenario_id = await _scenario_id(slug, session)
     return await _score_levers(session, scenario_id, levers)
+
+
+@router.post(
+    "/playbooks/optimize",
+    response_model=OptimizeResult,
+    summary="Search for robust strategies within a resource budget",
+)
+async def optimize_playbooks(
+    slug: str, payload: OptimizeRequest, session: SessionDep
+) -> OptimizeResult:
+    """Multi-objective search (NSGA-II): worst-plausible score against effort.
+    Deterministic for a given seed. Nothing is saved."""
+    facts = await scenario_facts(session, await _scenario_id(slug, session))
+    if not facts.regions:
+        raise HTTPException(409, "This scenario has no exposure data loaded")
+    config = default_uncertainty_config()
+    config.target_score = payload.target_score
+    return await to_thread.run_sync(
+        optimize, facts, payload, config, default_levers(facts), limiter=_SEARCH_LIMIT
+    )
 
 
 @router.get("/playbooks", response_model=list[PlaybookRead], summary="List playbooks")
