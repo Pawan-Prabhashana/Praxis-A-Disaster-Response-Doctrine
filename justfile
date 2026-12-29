@@ -157,11 +157,10 @@ prod-logs:
 prod-down:
     {{prod_compose}} down
 
-# Load the seed scenario INTO the production database (real public data; needs
-# network + the ETL extra). Runs the CLI in a throwaway api container.
+# Load every scenario into the production database (public data, about five minutes).
 prod-data-load:
-    {{prod_compose}} run --rm --entrypoint "" api sh -c "uv sync --frozen --extra etl && uv run python -m app.cli seed-scenario"
+    {{prod_compose}} run --rm --build loader seed-all
 
 # Create the showcase playbooks in the production database (idempotent).
 prod-demo-seed:
-    {{prod_compose}} run --rm --entrypoint "" api python -m app.cli demo-seed
+    {{prod_compose}} run --rm loader demo-seed

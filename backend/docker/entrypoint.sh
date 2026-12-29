@@ -3,7 +3,7 @@
 # Idempotent: `alembic upgrade head` is a no-op when already current.
 set -euo pipefail
 
-echo "[entrypoint] applying migrations…"
+echo "[entrypoint] applying migrations"
 alembic upgrade head
 
 echo "[entrypoint] starting: $*"
