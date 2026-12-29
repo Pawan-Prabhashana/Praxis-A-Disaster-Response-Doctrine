@@ -61,7 +61,20 @@ export interface ScenarioDetail extends Scenario {
   bbox: ScenarioBBox | null;
   center: { lon: number; lat: number } | null;
   layers: Record<string, number>;
+  summary: ScenarioTotals;
   sources: SourceInfo[];
+}
+
+/** Headline figures over the scenario's districts; losses are null when no source covers it. */
+export interface ScenarioTotals {
+  districts: number;
+  population: number;
+  flood_exposed: number;
+  landslide_exposed: number;
+  flooded_km2: number;
+  deaths: number | null;
+  missing: number | null;
+  affected: number | null;
 }
 
 // --- GeoJSON (light typings; geometry passed through to MapLibre as-is) ------
@@ -254,7 +267,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 // --- Playbooks (Phase 4) ----------------------------------------------------
-export type Provenance = "real" | "synthetic" | "assumption";
+export type Provenance = "real" | "modelled" | "synthetic" | "assumption";
 export type AllocationStrategy = "proportional_to_need" | "even";
 
 export interface EvacuationPolicy {
@@ -325,11 +338,188 @@ export interface RegionContext {
   name: string;
   population: number;
   at_risk_population: number;
+  flood_exposed: number;
+  landslide_exposed: number;
+  flood_probability: number;
+  landslide_probability: number;
   is_access_impaired: boolean;
 }
 export interface SheltersInRegions {
   ids: number[];
   total: number;
+}
+
+// --- Strategy search --------------------------------------------------------
+export interface PlanBudget {
+  response_teams: number;
+  boats: number;
+  shelters: number;
+  priority_districts: number;
+}
+export interface OptimizeRequest {
+  budget: PlanBudget;
+  target_score: number;
+  seed: number;
+}
+export type OptionRole = "lean" | "best_value" | "most_robust" | "alternative" | "baseline";
+export interface StrategyOption {
+  role: OptionRole;
+  levers: LeverSet;
+  districts: string[];
+  point_score: number;
+  worst_plausible: number;
+  median: number;
+  probability_meets_target: number;
+  effort: number;
+}
+export interface OptimizeResult {
+  options: StrategyOption[];
+  baseline: StrategyOption;
+  plans_evaluated: number;
+  samples_per_plan: number;
+  verification_samples: number;
+  seed: number;
+}
+
+// --- District risk outlook ----------------------------------------------------
+export type Tier = "low" | "elevated" | "high" | "extreme";
+export type Hazard = "flood" | "landslide";
+
+export interface HazardRisk {
+  probability: number;
+  low: number | null;
+  high: number | null;
+  tier: Tier;
+}
+export interface DistrictDay {
+  date: string;
+  rain_mm: number;
+  rain_low: number | null;
+  rain_high: number | null;
+  flood: HazardRisk;
+  landslide: HazardRisk;
+}
+export type DriverKey =
+  | "recent_rain"
+  | "peak_rain"
+  | "wet_ground"
+  | "terrain"
+  | "regional_rain"
+  | "season";
+export interface Driver {
+  key: DriverKey;
+  contribution: number;
+}
+export interface DistrictOutlook {
+  pcode: string;
+  name: string;
+  tier: Tier;
+  leading_hazard: Hazard;
+  peak_date: string;
+  peak_probability: number;
+  drivers: Driver[];
+  days: DistrictDay[];
+}
+export interface RecordedLoss {
+  pcode: string;
+  name: string;
+  deaths: number;
+  missing: number;
+  affected: number;
+}
+export interface RiskOutlook {
+  mode: "live" | "replay";
+  issued_at: string;
+  dates: string[];
+  districts: DistrictOutlook[];
+  model_version: string;
+  horizon_days: number;
+  ensemble_members: number | null;
+  source: string;
+  stale: boolean;
+  stale_reason: string | null;
+  out_of_fold: boolean;
+  recorded: RecordedLoss[];
+  recorded_source: string | null;
+  disclaimer: string;
+}
+export interface Analog {
+  date: string;
+  similarity: number;
+  island_rain_mm: number;
+  deaths: number;
+  affected: number;
+  worst_districts: string[];
+}
+export interface AnalogResponse {
+  reference_date: string;
+  analogs: Analog[];
+}
+export interface ReplayEvent {
+  key: string;
+  name: string;
+  start: string;
+  end: string;
+}
+export interface ReplayBounds {
+  first: string;
+  last: string;
+  events: ReplayEvent[];
+}
+export interface CandidateSkill {
+  average_precision: number;
+  roc_auc: number;
+  per_fold_ap: number[];
+}
+export type CandidateKey = "climatology" | "rain_threshold" | "logistic" | "trees";
+export interface AlertBudgetRow {
+  budget: number;
+  alerts_per_district_year: number;
+  hit_rate: number;
+  impacts_caught: number;
+  deaths_caught: number;
+  baseline_hit_rate: number;
+  baseline_impacts_caught: number;
+  baseline_deaths_caught: number;
+}
+export interface HazardEvaluation {
+  chosen: CandidateKey;
+  positives: number;
+  district_days: number;
+  base_rate: number;
+  candidates: Record<CandidateKey, CandidateSkill>;
+  lift_over_chance: number;
+  gain_over_rain_threshold: { gain: number; ci_low: number; ci_high: number };
+  brier_skill: number;
+  reliability: { forecast: number; observed: number; count: number }[];
+  alert_budget: AlertBudgetRow[];
+}
+export interface ModelCard {
+  version: string;
+  trained_on: [number, number];
+  horizon_days: number;
+  tier_thresholds: Record<Hazard, [number, number, number]>;
+  evaluation: {
+    protocol: string;
+    folds: string[];
+    flood: HazardEvaluation;
+    landslide: HazardEvaluation;
+    case_study: {
+      toll_share_in_top_4: number;
+      top_landslide_districts: {
+        name: string;
+        probability: number;
+        deaths_and_missing: number;
+      }[];
+    };
+  };
+  limitations: string[];
+}
+export interface RiskDistrictProps {
+  pcode: string;
+  name_en: string;
+  name_si: string | null;
+  name_ta: string | null;
 }
 
 // --- Stress test / uncertainty (Phase 5) ------------------------------------
@@ -554,8 +744,10 @@ export interface DistrictOutcome {
   pcode: string;
   name: string;
   deaths: number;
+  missing: number;
   affected: number;
   houses_destroyed: number;
+  displaced: number | null;
   incident_count: number;
   has_data: boolean;
 }
@@ -565,7 +757,9 @@ export interface DistrictComparison {
   at_risk_population: number;
   is_priority: boolean;
   predicted_rank: number;
+  flood_only_rank: number;
   deaths: number;
+  missing: number;
   affected: number;
   houses_destroyed: number;
   incident_count: number;
@@ -603,6 +797,8 @@ export interface AfterActionResult {
   event_year: number | null;
   districts: DistrictComparison[];
   alignment: AlignmentMeasure;
+  flood_only_alignment: AlignmentMeasure | null;
+  outcome_source: string;
   strategy_impact: StrategyImpact;
   blind_spots: DistrictComparison[];
   worst_under_prioritised: DistrictComparison | null;
@@ -648,11 +844,11 @@ export interface AfterActionListItem {
 export interface RecordedOutcomesResponse {
   scenario_slug: string;
   event_year: number | null;
-  source: string;
+  source: string | null;
+  source_url: string | null;
   is_synthetic: boolean;
   framing: string;
-  /** False when the event post-dates the DesInventar record (ends 2019): no
-   * recorded outcomes exist, so /learn shows an explicit no-outcomes state. */
+  /** False when no loss source covers the event; Learn then says so. */
   has_recorded_outcomes: boolean;
   no_outcomes_reason: string | null;
   districts: DistrictOutcome[];
@@ -734,6 +930,22 @@ export const api = {
     request<Playbook>(scenarioPath(slug, `/playbooks/${id}`), jsonInit("PUT", body)),
   deletePlaybook: (slug: string, id: number): Promise<void> =>
     requestVoid(scenarioPath(slug, `/playbooks/${id}`), { method: "DELETE" }),
+
+  optimizePlaybooks: (slug: string, body: OptimizeRequest): Promise<OptimizeResult> =>
+    request<OptimizeResult>(scenarioPath(slug, "/playbooks/optimize"), jsonInit("POST", body)),
+
+  // --- District risk ---
+  riskOutlook: (): Promise<RiskOutlook> => request<RiskOutlook>("/api/v1/risk/outlook"),
+  riskAnalogs: (): Promise<AnalogResponse> => request<AnalogResponse>("/api/v1/risk/analogs"),
+  riskReplay: (start: string, end: string): Promise<RiskOutlook> =>
+    request<RiskOutlook>(`/api/v1/risk/replay?start=${start}&end=${end}`),
+  riskReplayAnalogs: (day: string): Promise<AnalogResponse> =>
+    request<AnalogResponse>(`/api/v1/risk/replay/analogs?day=${day}`),
+  riskReplayBounds: (): Promise<ReplayBounds> =>
+    request<ReplayBounds>("/api/v1/risk/replay/bounds"),
+  riskModel: (): Promise<ModelCard> => request<ModelCard>("/api/v1/risk/model"),
+  riskDistricts: (): Promise<GeoFeatureCollection<RiskDistrictProps>> =>
+    request<GeoFeatureCollection<RiskDistrictProps>>("/api/v1/risk/districts"),
 
   // --- Stress test ---
   uncertaintyDefaults: (slug: string): Promise<UncertaintyConfig> =>
