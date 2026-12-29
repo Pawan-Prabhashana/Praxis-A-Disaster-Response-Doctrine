@@ -11,18 +11,25 @@ export default defineConfig({
     // jsdom test runner never register it.
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["favicon.svg"],
+      includeAssets: ["favicon.svg", "apple-touch-icon.png"],
       manifest: {
-        name: "Praxis — Disaster Response Command",
+        name: "Praxis: disaster response planning",
         short_name: "Praxis",
         description:
-          "A disaster response doctrine and command platform for Sri Lanka: Sense, Decide, Act, Learn.",
+          "District flood and landslide risk, response planning and after-action review for Sri Lanka.",
         theme_color: "#0f1620",
         background_color: "#0f1620",
         display: "standalone",
         start_url: "/",
         icons: [
-          { src: "favicon.svg", sizes: "any", type: "image/svg+xml", purpose: "any maskable" },
+          { src: "icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "icon-512.png", sizes: "512x512", type: "image/png" },
+          {
+            src: "icon-maskable-512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
+          },
         ],
       },
       workbox: {
