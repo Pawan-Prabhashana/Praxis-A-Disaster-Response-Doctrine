@@ -15,6 +15,7 @@ from app.services.after_action.models import (
     DistrictComparison,
     DistrictOutcome,
     RegionPrediction,
+    StrategyImpact,
 )
 
 # Recorded impact must be at least this many rank positions worse than predicted
@@ -186,6 +187,20 @@ def build_after_action(
         (d for d in districts if d.is_blind_spot),
         key=lambda d: -d.impact_score,
     )
+
+    # Per-STRATEGY verdict: how much of the real recorded impact this playbook's
+    # priority set actually covered (genuinely differs per playbook).
+    total_impact = sum(d.impact_score for d in districts)
+    prioritised_impact = sum(d.impact_score for d in districts if d.is_priority)
+    top_k = min(_TOP_K, len(with_data))
+    top_hit = sorted(with_data, key=lambda d: d.impact_rank)[:top_k]
+    strategy_impact = StrategyImpact(
+        impact_captured_pct=round(100 * prioritised_impact / total_impact) if total_impact else 0,
+        top_k=top_k,
+        top_impact_prioritised=sum(1 for d in top_hit if d.is_priority),
+        missed_high_impact=len(blind_spots),
+    )
+
     under_prioritised = [d for d in districts if d.under_prioritised]
     worst = max(
         under_prioritised,
@@ -209,6 +224,7 @@ def build_after_action(
         event_year=event_year,
         districts=districts,
         alignment=alignment,
+        strategy_impact=strategy_impact,
         blind_spots=blind_spots,
         worst_under_prioritised=worst,
         totals=totals,

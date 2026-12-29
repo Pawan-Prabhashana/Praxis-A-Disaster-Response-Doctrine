@@ -1,9 +1,14 @@
 # After-action review — predicted vs. recorded (the Learn stage)
 
-The Learn stage closes the Sense → Decide → Act → Learn loop. It compares a
-strategy's **predicted** performance (Praxis at-risk ranking) against the
-**actual recorded impact** of the real historical event, extracts lessons, and
-persists them so doctrine improves across events.
+The Learn stage closes the Sense → Decide → Act → Learn loop. It reports two
+distinct things against the **actual recorded impact** of the real historical
+event: (A) a **per-strategy verdict** — how well *this* playbook covered where
+impact actually landed (differs per playbook); and (B) a scenario-level **model
+validation** — how well Praxis's at-risk *model* ranked districts vs recorded
+impact (identical for every playbook). It extracts lessons and persists them so
+doctrine improves across events. Keeping A and B separate is a deliberate honesty
+choice — the alignment number is a property of the model, not a grade on the
+chosen strategy.
 
 ## The framing — read this first (it is the honesty of the phase)
 
@@ -12,7 +17,8 @@ persists them so doctrine improves across events.
 > outcome of executing a Praxis playbook. Praxis was not running in 2017.
 
 So the comparison is a **retrospective benchmark**: *where the real event caused
-recorded impact, did the strategy's at-risk ranking point there?* Every surface
+recorded impact, did this strategy prioritise there, and did Praxis's at-risk
+model point there?* Every surface
 (API payload `framing` field, UI banners, lesson text, this doc) states this, and
 no wording implies the plan was executed or that these are its measured results.
 Honest framing is deliberate — the value is in the gap it exposes, not in a claim
@@ -65,26 +71,45 @@ district set** for this event (a within-event ranking, not a cross-event index).
 - **Blind spot** — a district with recorded impact that is **not** in the
   strategy's priority set.
 
-### Alignment measure
+### Two distinct measures — keep them separate (honesty)
 
-Two complementary, plain-language measures over the districts **with recorded
-data**:
+The review reports **two things that must not be conflated**:
 
-1. **Spearman rank correlation** between predicted at-risk rank and recorded
+**A. Per-strategy verdict (`strategy_impact`) — the headline; DIFFERS per
+playbook.** How well *this* playbook's priority set covered where impact actually
+landed:
+
+- `impact_captured_pct` — share of total recorded composite impact in districts
+  this playbook prioritised.
+- `top_impact_prioritised` of `top_k` — of the hardest-hit districts, how many
+  this playbook prioritised.
+- `missed_high_impact` — recorded-impact districts this playbook did NOT prioritise
+  (the blind spots). On the seed event: *Wide coverage* captures **100%** (misses
+  0), *Focused & resourced* captures **28%** (misses 3) — so the "robust" plan is
+  correctly shown to have missed the deadliest districts.
+
+**B. Model validation (`alignment`) — scenario-level; IDENTICAL for every
+playbook.** This validates Praxis's **at-risk model** (flood exposure), not the
+chosen strategy, because it ranks scenario-level at-risk population vs recorded
+impact — it does not depend on the levers. It is labelled as such everywhere
+(UI, lessons, API) so it is never mistaken for a per-strategy score.
+
+1. **Spearman rank correlation** between the model's at-risk rank and recorded
    impact rank (Pearson on average ranks, tie-safe; pure-Python, no SciPy).
    Bucketed: `≥ 0.6` strong · `0.2–0.6` moderate · `−0.2–0.2` weak · `< −0.2`
    **inverted**.
 2. **Top-3 overlap** — how many of the three hardest-hit districts were in the
-   strategy's predicted top-3 at-risk.
+   model's predicted top-3 at-risk.
 
 ## What the seed event shows (a real, honest, loop-closing insight)
 
-On the actual **2017** DesInventar data for the Kalu Ganga districts, the two
-rankings are **inverted (Spearman ≈ −0.5)**:
+On the actual **2017** DesInventar data for the Kalu Ganga districts, Praxis's
+at-risk **model** ranking and the recorded-impact ranking are **inverted (Spearman
+≈ −0.5)** — a scenario-level finding, the same for every playbook:
 
-- **Colombo** — Praxis's **#1** predicted at-risk district (largest flood-∩-
-  population) — recorded **0 deaths** in 2017 (impact rank #5).
-- **Ratnapura** — Praxis's **#5 / last** predicted at-risk district — recorded the
+- **Colombo** — the model's **#1** at-risk district (largest flood-∩-population) —
+  recorded **0 deaths** in 2017 (impact rank #5).
+- **Ratnapura** — the model's **#5 / last** at-risk district — recorded the
   **most deaths (84)** (impact rank #2). It is landslide-prone hill country the
   flood-inundation-area model structurally under-weights.
 
@@ -99,13 +124,17 @@ engineered.
 Structured **lessons** are deterministic (every number traces to the analysis by
 construction):
 
-- **alignment** — the Spearman/overlap finding (severity scales with the label;
+- **strategy_impact** *(headline, per-strategy)* — % of recorded impact this
+  playbook covered, top-k hit districts prioritised, and how many high-impact
+  districts it missed.
+- **model_validation** *(scenario-level)* — the Spearman/overlap finding, clearly
+  labelled "identical for every playbook" (severity scales with the label;
   *inverted* → critical).
-- **under_prioritised** — the district most under-ranked relative to its recorded
-  impact (the headline miss).
-- **over_prioritised** — the top predicted district whose recorded impact was low.
-- **blind_spot** — recorded-impact districts outside the priority set (for focused
-  strategies).
+- **model_mis_rank** — the district the at-risk *model* most under-ranked relative
+  to its recorded impact (e.g. Ratnapura).
+- **over_prioritised** — the top model-predicted district whose recorded impact was
+  low.
+- **blind_spot** — recorded-impact districts outside *this* playbook's priority set.
 - **loop_closure** — the "for next time" takeaway.
 
 A short narrative **assessment** paragraph is optionally **LLM-narrated**, reusing

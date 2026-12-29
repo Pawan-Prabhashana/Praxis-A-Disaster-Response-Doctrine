@@ -56,5 +56,10 @@ class RecordedOutcomesResponse(BaseModel):
         "Actual recorded impact of the historical event (DesInventar) — NOT the "
         "outcome of executing any Praxis playbook."
     )
+    # False when the event post-dates the DesInventar record (ends 2019): no
+    # recorded outcomes exist, so Learn shows an explicit no-outcomes state
+    # rather than empty/zero tables presented as data.
+    has_recorded_outcomes: bool = True
+    no_outcomes_reason: str | None = None
     districts: list[DistrictOutcome]
     totals: dict[str, int]

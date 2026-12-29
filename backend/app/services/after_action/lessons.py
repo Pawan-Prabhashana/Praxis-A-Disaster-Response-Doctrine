@@ -45,24 +45,35 @@ def _n(value: int) -> str:
 
 
 def template_assessment(result: AfterActionResult) -> str:
-    """Deterministic assessment paragraph (the fallback + guard baseline)."""
+    """Deterministic assessment paragraph (the fallback + guard baseline).
+
+    Leads with the per-STRATEGY verdict (which differs per playbook), then adds
+    the scenario-level MODEL-validation note (identical for every playbook).
+    """
     a = result.alignment
+    si = result.strategy_impact
     year = result.event_year
     when = f" {year}" if year else ""
     lead = (
-        f"This is a predicted-vs-recorded review: Praxis's at-risk ranking for "
-        f'"{result.playbook_name}" compared against the actual recorded{when} impact '
-        f"(DesInventar historical baseline) — not the outcome of executing the plan. "
-        f"The predicted and recorded rankings align {a.label} (Spearman {a.spearman}); "
-        f"{a.top_k_overlap} of the top {a.top_k} hardest-hit districts were in the "
-        f"strategy's predicted top {a.top_k}."
+        f'Predicted-vs-recorded review of "{result.playbook_name}" against the actual '
+        f"recorded{when} impact (DesInventar historical baseline) — not the outcome of "
+        f"executing the plan. This strategy prioritised districts accounting for "
+        f"{si.impact_captured_pct}% of the recorded impact, covering "
+        f"{si.top_impact_prioritised} of the {si.top_k} hardest-hit districts and missing "
+        f"{si.missed_high_impact} with recorded impact."
+    )
+    # Model-validation note (scenario-level, same for every strategy).
+    lead += (
+        f" Separately, Praxis's at-risk MODEL (flood exposure) ranks districts {a.label} "
+        f"vs recorded impact (Spearman {a.spearman}) — a property of the scenario, identical "
+        f"for every strategy."
     )
     worst = result.worst_under_prioritised
     if worst is not None:
         lead += (
-            f" Most notably, {worst.name} recorded {_n(worst.deaths)} deaths yet ranked "
-            f"#{worst.predicted_rank} of {a.n_districts} in predicted at-risk — a signal to "
-            f"weight recorded-impact history, not flood exposure alone."
+            f" Most notably the model under-ranked {worst.name}, which recorded "
+            f"{_n(worst.deaths)} deaths — a signal to weight recorded-impact history and "
+            f"landslide risk, not flood exposure alone."
         )
     return lead
 
@@ -74,10 +85,32 @@ def _ordinal_gap(result: AfterActionResult) -> DistrictComparison | None:
 
 
 def build_template_lessons(result: AfterActionResult) -> list[Lesson]:
-    """Structured, numbers-traceable lessons (deterministic)."""
+    """Structured, numbers-traceable lessons (deterministic).
+
+    Ordered so the per-STRATEGY verdict leads; the scenario-level MODEL check
+    follows, clearly labelled as not-per-strategy.
+    """
     a = result.alignment
+    si = result.strategy_impact
     lessons: list[Lesson] = []
 
+    # 1. HEADLINE — per-strategy: did THIS playbook cover where impact landed?
+    strat_sev = LessonSeverity.CRIT if si.missed_high_impact > 0 else LessonSeverity.INFO
+    lessons.append(
+        Lesson(
+            key="strategy_impact",
+            severity=strat_sev,
+            title=f"This strategy covered {si.impact_captured_pct}% of recorded impact",
+            detail=(
+                f'"{result.playbook_name}" prioritised districts accounting for '
+                f"{si.impact_captured_pct}% of the recorded composite impact, including "
+                f"{si.top_impact_prioritised} of the {si.top_k} hardest-hit districts, and "
+                f"missed {si.missed_high_impact} district(s) with recorded impact."
+            ),
+        )
+    )
+
+    # 2. MODEL validation (scenario-level, identical for every strategy).
     align_sev = {
         "inverted": LessonSeverity.CRIT,
         "weak": LessonSeverity.WARN,
@@ -86,14 +119,15 @@ def build_template_lessons(result: AfterActionResult) -> list[Lesson]:
     }[a.label]
     lessons.append(
         Lesson(
-            key="alignment",
+            key="model_validation",
             severity=align_sev,
-            title=f"Prediction alignment: {a.label}",
+            title=f"Model check (scenario-level): flood-exposure vs recorded impact — {a.label}",
             detail=(
-                f"The strategy's at-risk ranking correlates {a.label} with recorded impact "
-                f"(Spearman {a.spearman}); {a.top_k_overlap} of the top {a.top_k} hardest-hit "
-                f"districts (of {a.n_with_data} with recorded data) were in its predicted "
-                f"top {a.top_k}."
+                f"Praxis's at-risk MODEL (flood exposure) correlates {a.label} with recorded "
+                f"impact (Spearman {a.spearman}); {a.top_k_overlap} of the top {a.top_k} "
+                f"hardest-hit districts (of {a.n_with_data} with recorded data) were in the "
+                f"model's predicted top {a.top_k}. This validates the MODEL, not this strategy — "
+                f"it is identical for every playbook."
             ),
         )
     )
@@ -102,14 +136,15 @@ def build_template_lessons(result: AfterActionResult) -> list[Lesson]:
     if worst is not None:
         lessons.append(
             Lesson(
-                key="under_prioritised",
+                key="model_mis_rank",
                 severity=LessonSeverity.CRIT,
-                title=f"{worst.name} was under-prioritised",
+                title=f"Model blind spot: {worst.name} mis-ranked",
                 detail=(
-                    f"{worst.name} recorded impact rank #{worst.impact_rank} "
+                    f"The at-risk model ranked {worst.name} #{worst.predicted_rank} of "
+                    f"{a.n_districts}, but it recorded impact rank #{worst.impact_rank} "
                     f"({_n(worst.deaths)} deaths, {_n(worst.houses_destroyed)} houses destroyed, "
-                    f"{_n(worst.affected)} affected) but ranked #{worst.predicted_rank} of "
-                    f"{a.n_districts} in the strategy's predicted at-risk order."
+                    f"{_n(worst.affected)} affected) — flood exposure under-ranked real lethal "
+                    f"risk."
                 ),
             )
         )

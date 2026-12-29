@@ -88,7 +88,14 @@ class DistrictComparison(BaseModel):
 
 
 class AlignmentMeasure(BaseModel):
-    """How well predicted at-risk ranking matched recorded impact ranking."""
+    """MODEL validation (scenario-level, NOT a per-strategy verdict).
+
+    Measures how well Praxis's **at-risk model** (population ∩ flood, areal-
+    weighted) ranked districts vs. the real recorded impact. This depends only on
+    the scenario's at-risk estimate and recorded outcomes — it is identical for
+    every playbook, so it validates the MODEL, not the chosen strategy. The
+    per-strategy verdict is ``StrategyImpact``.
+    """
 
     spearman: float  # rank correlation in [-1, 1]
     label: str  # "strong" | "moderate" | "weak" | "inverted"
@@ -96,6 +103,24 @@ class AlignmentMeasure(BaseModel):
     top_k_overlap: int  # districts in both predicted top-k and recorded top-k
     n_districts: int
     n_with_data: int
+
+
+class StrategyImpact(BaseModel):
+    """Per-STRATEGY verdict: how well THIS playbook's priority set covered the
+    districts that actually recorded the worst impact. Unlike ``AlignmentMeasure``
+    this genuinely differs per playbook."""
+
+    # Share of total recorded composite impact in districts THIS playbook
+    # prioritised (0..100). Defaults keep legacy stored snapshots (pre-field)
+    # loadable; every freshly built result sets these explicitly.
+    impact_captured_pct: int = 0
+    top_k: int = 0
+    # Of the top-k hardest-hit districts (with recorded data), how many THIS
+    # playbook prioritised.
+    top_impact_prioritised: int = 0
+    # Districts with recorded impact this playbook did NOT prioritise (the misses
+    # that matter most), highest impact first — same as ``blind_spots``.
+    missed_high_impact: int = 0
 
 
 class AfterActionResult(BaseModel):
@@ -106,7 +131,10 @@ class AfterActionResult(BaseModel):
     playbook_name: str
     event_year: int | None
     districts: list[DistrictComparison]
+    # Scenario-level MODEL validation (identical for every playbook).
     alignment: AlignmentMeasure
+    # Per-STRATEGY verdict (differs per playbook) — the headline of the review.
+    strategy_impact: StrategyImpact = Field(default_factory=StrategyImpact)
     # Highest recorded impact first among districts NOT in the priority set.
     blind_spots: list[DistrictComparison] = Field(default_factory=list)
     # Highest recorded-impact district that was under-prioritised (the headline

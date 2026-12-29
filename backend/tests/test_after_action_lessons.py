@@ -13,13 +13,17 @@ def _result():
     return build_after_action("s", "Wide coverage", 2017, PREDICTIONS, OUTCOMES)
 
 
-def test_template_lessons_are_traceable_and_flag_the_inversion() -> None:
+def test_template_lessons_lead_with_strategy_then_model_check() -> None:
     r = _result()
     lessons = build_template_lessons(r)
-    keys = {le.key for le in lessons}
-    assert "alignment" in keys
-    assert "under_prioritised" in keys
+    keys = [le.key for le in lessons]
+    # The per-strategy verdict leads; the scenario-level model check follows and
+    # is clearly labelled as not-per-strategy.
+    assert keys[0] == "strategy_impact"
+    assert "model_validation" in keys
     assert "loop_closure" in keys
+    model = next(le for le in lessons if le.key == "model_validation")
+    assert "identical for every playbook" in model.detail
     # Every number in every lesson traces to the analysis (guard-clean).
     pool = pool_from_payload(r.model_dump(mode="json"))
     for le in lessons:

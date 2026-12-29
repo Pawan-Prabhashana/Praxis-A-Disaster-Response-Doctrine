@@ -83,7 +83,11 @@ async def test_build_persist_fetch_after_action(client: AsyncClient) -> None:
         assert aa["event_year"] == 2017
         assert aa["result"]["recorded_is_real"] is True
         assert aa["lessons"]["guard"]["ok"] is True
-        assert any(le["key"] == "alignment" for le in aa["lessons"]["lessons"])
+        keys = {le["key"] for le in aa["lessons"]["lessons"]}
+        assert "strategy_impact" in keys  # per-strategy verdict (headline)
+        assert "model_validation" in keys  # scenario-level model check
+        # The per-strategy verdict is present and sane.
+        assert 0 <= aa["result"]["strategy_impact"]["impact_captured_pct"] <= 100
         aa_id = aa["id"]
 
         listed = await client.get(f"/api/v1/scenarios/{slug}/playbooks/{pb_id}/after-actions")
