@@ -1,6 +1,6 @@
 import "@/lib/i18n";
 
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -32,7 +32,7 @@ const CONFIG: UncertaintyConfig = {
 const h = vi.hoisted(() => ({
   mutate: vi.fn(),
   state: {
-    data: undefined as { result: StressResult } | undefined,
+    data: undefined as { playbook_id: number; result: StressResult } | undefined,
     isPending: false,
     isError: false,
   },
@@ -60,7 +60,7 @@ describe("StressPanel", () => {
     render(<StressPanel slug="s" playbookId={7} />);
     const closure = screen.getByRole("checkbox", { name: "Road-closure severity" }).closest("li");
     expect(closure).not.toBeNull();
-    expect(within(closure as HTMLElement).getByText("sample-derived")).toBeInTheDocument();
+    expect(within(closure as HTMLElement).getByText("from inferred data")).toBeInTheDocument();
     const disp = screen.getByRole("checkbox", { name: "Displacement rate" }).closest("li");
     expect(within(disp as HTMLElement).getByText("assumption")).toBeInTheDocument();
   });
@@ -89,6 +89,7 @@ describe("StressPanel", () => {
 
   it("renders the robustness band and worst-plausible when a result exists", () => {
     h.state.data = {
+      playbook_id: 7,
       result: {
         version: 1,
         seed: 1,
@@ -124,5 +125,10 @@ describe("StressPanel", () => {
     expect(screen.getByTestId("histogram")).toBeInTheDocument();
     // point (70) is 4 pts above median (66) → optimistic reversal note
     expect(screen.getByText(/optimistic/i)).toBeInTheDocument();
+
+    // The same result must not show under a different playbook.
+    cleanup();
+    render(<StressPanel slug="s" playbookId={8} />);
+    expect(screen.queryByText(/55.*74/)).not.toBeInTheDocument();
   });
 });

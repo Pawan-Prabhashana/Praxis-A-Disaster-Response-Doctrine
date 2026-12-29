@@ -8,7 +8,7 @@ import { create } from "zustand";
 
 import type { LeverSet, Playbook } from "@/lib/api";
 
-export type StudioMode = "builder" | "compare";
+export type StudioMode = "builder" | "optimize" | "compare";
 
 export const EMPTY_LEVERS: LeverSet = {
   version: 1,
@@ -27,12 +27,24 @@ export interface Draft {
 
 interface DecideState {
   mode: StudioMode;
+  /** Scenario the draft belongs to; plans never carry over between scenarios. */
+  scenario: string | null;
   editingId: number | null;
   draft: Draft;
+  /** Refill shelters whenever the priority set changes. Off for loaded plans, whose own
+   * shelter list must survive being opened. */
+  autoShelters: boolean;
   compareIds: number[];
+  /** Start afresh on another scenario, keeping the open tab. */
+  switchScenario: (slug: string, levers: LeverSet) => void;
+  /** Drop references to a deleted playbook; its levers stay as an unsaved draft. */
+  forget: (id: number) => void;
   setMode: (mode: StudioMode) => void;
   startNew: (levers: LeverSet) => void;
   editPlaybook: (pb: Playbook) => void;
+  /** Open an unsaved plan exactly as given (used by the strategy search). */
+  openDraft: (draft: Draft) => void;
+  setAutoShelters: (on: boolean) => void;
   setDraftName: (name: string) => void;
   setDraftDescription: (description: string) => void;
   setLevers: (levers: LeverSet) => void;
@@ -45,17 +57,36 @@ const NEW_DRAFT = (levers: LeverSet): Draft => ({ name: "", description: "", lev
 
 export const useDecideStore = create<DecideState>((set) => ({
   mode: "builder",
+  scenario: null,
   editingId: null,
   draft: NEW_DRAFT(EMPTY_LEVERS),
+  autoShelters: true,
   compareIds: [],
+  switchScenario: (scenario, levers) =>
+    set({
+      scenario,
+      editingId: null,
+      draft: NEW_DRAFT(levers),
+      autoShelters: true,
+      compareIds: [],
+    }),
+  forget: (id) =>
+    set((s) => ({
+      editingId: s.editingId === id ? null : s.editingId,
+      compareIds: s.compareIds.filter((x) => x !== id),
+    })),
   setMode: (mode) => set({ mode }),
-  startNew: (levers) => set({ editingId: null, draft: NEW_DRAFT(levers), mode: "builder" }),
+  startNew: (levers) =>
+    set({ editingId: null, draft: NEW_DRAFT(levers), autoShelters: true, mode: "builder" }),
   editPlaybook: (pb) =>
     set({
       editingId: pb.id,
       draft: { name: pb.name, description: pb.description ?? "", levers: pb.levers },
+      autoShelters: false,
       mode: "builder",
     }),
+  openDraft: (draft) => set({ editingId: null, draft, autoShelters: false, mode: "builder" }),
+  setAutoShelters: (autoShelters) => set({ autoShelters }),
   setDraftName: (name) => set((s) => ({ draft: { ...s.draft, name } })),
   setDraftDescription: (description) => set((s) => ({ draft: { ...s.draft, description } })),
   setLevers: (levers) => set((s) => ({ draft: { ...s.draft, levers } })),

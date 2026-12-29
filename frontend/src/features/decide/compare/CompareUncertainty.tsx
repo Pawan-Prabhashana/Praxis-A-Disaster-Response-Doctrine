@@ -59,8 +59,8 @@ export function CompareUncertainty({ slug, playbooks }: CompareUncertaintyProps)
       <p className="mb-3 text-2xs text-muted-foreground">{t("decide.stress.epistemicShort")}</p>
 
       {reversal && (
-        <div className="mb-3 flex items-start gap-2 rounded-md border border-signal-warn/40 bg-signal-warn/10 px-3 py-2 text-xs text-signal-warn">
-          <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
+        <div className="mb-3 flex items-start gap-2 rounded-md border border-signal-warn/40 bg-signal-warn/10 px-3 py-2 text-xs text-foreground">
+          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-signal-warn" />
           <span>{t("decide.stress.reversal", { robust: robustName, point: pointName })}</span>
         </div>
       )}

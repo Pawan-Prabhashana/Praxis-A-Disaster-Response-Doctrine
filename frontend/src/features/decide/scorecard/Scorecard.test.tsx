@@ -46,9 +46,9 @@ describe("Scorecard", () => {
     render(<Scorecard result={RESULT} />);
 
     expect(screen.getByText("63.5")).toBeInTheDocument();
-    // provenance badges: real / sample (synthetic) / assumption
+    // provenance badges: real, inferred, assumption
     expect(screen.getByText("real")).toBeInTheDocument();
-    expect(screen.getByText("sample")).toBeInTheDocument();
+    expect(screen.getByText("inferred")).toBeInTheDocument();
     expect(screen.getByText("assumption")).toBeInTheDocument();
   });
 
@@ -62,6 +62,6 @@ describe("Scorecard", () => {
 
   it("warns when the scorecard relies on synthetic data", () => {
     render(<Scorecard result={RESULT} />);
-    expect(screen.getByText(/synthetic or assumed inputs/i)).toBeInTheDocument();
+    expect(screen.getByText(/inputs are inferred or assumed/i)).toBeInTheDocument();
   });
 });

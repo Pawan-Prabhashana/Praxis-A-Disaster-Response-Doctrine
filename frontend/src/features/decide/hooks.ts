@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type {
   LeverSet,
+  OptimizeRequest,
   PlaybookCreate,
   PlaybookUpdate,
   ScoreResult,
@@ -63,12 +64,14 @@ export function usePreviewScore(slug: string | null, levers: LeverSet) {
   });
 }
 
-export function useSheltersInRegions(slug: string | null, pcodes: string[]) {
+/** Up to `limit` shelters in the given districts, shared between them by need. */
+export function useSheltersInRegions(slug: string | null, pcodes: string[], limit: number) {
   return useQuery({
-    queryKey: ["shelters-in-regions", slug, [...pcodes].sort()],
-    queryFn: () => api.sheltersInRegions(slug as string, pcodes),
+    queryKey: ["shelters-in-regions", slug, [...pcodes].sort(), limit],
+    queryFn: () => api.sheltersInRegions(slug as string, pcodes, limit),
     enabled: !!slug && pcodes.length > 0,
     staleTime: STALE,
+    placeholderData: (prev) => prev,
   });
 }
 
@@ -86,6 +89,13 @@ export function useUpdatePlaybook(slug: string) {
     mutationFn: ({ id, body }: { id: number; body: PlaybookUpdate }) =>
       api.updatePlaybook(slug, id, body),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["playbooks", slug] }),
+  });
+}
+
+/** Searches for plans within a budget. Takes a few seconds; nothing is saved. */
+export function useOptimize(slug: string) {
+  return useMutation({
+    mutationFn: (body: OptimizeRequest) => api.optimizePlaybooks(slug, body),
   });
 }
 

@@ -154,16 +154,13 @@ export function BuilderMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !bbox) return;
-    const fit = () =>
-      map.fitBounds(
-        [
-          [bbox[0], bbox[1]],
-          [bbox[2], bbox[3]],
-        ],
-        { padding: 24, duration: 500 },
-      );
-    if (map.isStyleLoaded()) fit();
-    else map.once("load", fit);
+    map.fitBounds(
+      [
+        [bbox[0], bbox[1]],
+        [bbox[2], bbox[3]],
+      ],
+      { padding: 24, duration: 500 },
+    );
   }, [bbox]);
 
   return <div ref={containerRef} className="h-full w-full" aria-label="Context map" />;

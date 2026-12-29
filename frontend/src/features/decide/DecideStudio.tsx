@@ -1,11 +1,13 @@
-import { GitCompareArrows, PencilRuler } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { GitCompareArrows, PencilRuler, Sparkles } from "lucide-react";
+import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Skeleton } from "@/components/ui/skeleton";
 import { PlaybookList } from "@/features/decide/PlaybookList";
 import { PlaybookBuilder } from "@/features/decide/builder/PlaybookBuilder";
 import { CompareView } from "@/features/decide/compare/CompareView";
 import { usePlaybookDefaults } from "@/features/decide/hooks";
+import { OptimizePanel } from "@/features/decide/optimize/OptimizePanel";
 import { useDecideStore } from "@/features/decide/store";
 import { useScenarioDetail } from "@/features/sense/hooks";
 import { cn } from "@/lib/utils";
@@ -19,23 +21,13 @@ export function DecideStudio() {
   const defaults = usePlaybookDefaults(slug);
   const mode = useDecideStore((s) => s.mode);
   const setMode = useDecideStore((s) => s.setMode);
-  const draft = useDecideStore((s) => s.draft);
-  const editingId = useDecideStore((s) => s.editingId);
-  const startNew = useDecideStore((s) => s.startNew);
+  const scenario = useDecideStore((s) => s.scenario);
+  const switchScenario = useDecideStore((s) => s.switchScenario);
 
-  // Seed the builder with data-driven defaults once, for a smart empty start.
-  const seeded = useRef(false);
+  // Begin every scenario from its own suggested plan.
   useEffect(() => {
-    if (
-      !seeded.current &&
-      defaults.data &&
-      editingId === null &&
-      draft.levers.priority_region_pcodes.length === 0
-    ) {
-      seeded.current = true;
-      startNew(defaults.data);
-    }
-  }, [defaults.data, editingId, draft.levers.priority_region_pcodes.length, startNew]);
+    if (slug && defaults.data && scenario !== slug) switchScenario(slug, defaults.data);
+  }, [slug, scenario, defaults.data, switchScenario]);
 
   const bbox = useMemo<[number, number, number, number] | null>(() => {
     const b = detail.data?.bbox;
@@ -50,14 +42,17 @@ export function DecideStudio() {
     );
   }
 
+  // Until the new scenario's plan is in place, the draft still belongs to the old one.
+  const ready = scenario === slug;
   const tabs = [
     { key: "builder" as const, label: t("decide.builderTab"), icon: PencilRuler },
+    { key: "optimize" as const, label: t("decide.optimizeTab"), icon: Sparkles },
     { key: "compare" as const, label: t("decide.compareTab"), icon: GitCompareArrows },
   ];
 
   return (
-    <div className="flex h-full flex-col gap-3 p-3">
-      <div className="flex items-center gap-1 rounded-lg border border-border bg-surface p-1">
+    <div className="flex flex-col gap-3 p-3 lg:h-full">
+      <div className="flex items-center gap-1 overflow-x-auto rounded-lg border border-border bg-surface p-1">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = mode === tab.key;
@@ -67,7 +62,7 @@ export function DecideStudio() {
               type="button"
               onClick={() => setMode(tab.key)}
               className={cn(
-                "flex items-center gap-2 rounded-md px-4 py-1.5 text-sm font-medium transition-colors",
+                "flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 py-1.5 sm:px-4 text-sm font-medium transition-colors",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 active
                   ? "bg-primary text-primary-foreground"
@@ -79,22 +74,21 @@ export function DecideStudio() {
             </button>
           );
         })}
-        <span className="ml-auto pr-2 text-2xs text-muted-foreground">
+        <span className="ml-auto hidden pr-2 text-2xs text-muted-foreground lg:inline">
           {detail.data?.name ?? ""}
         </span>
       </div>
 
-      <div className="flex min-h-0 flex-1 gap-3">
-        <aside className="hidden w-64 shrink-0 overflow-hidden rounded-lg border border-border bg-surface md:block">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+        <aside className="max-h-60 shrink-0 overflow-hidden rounded-lg border border-border bg-surface lg:max-h-none lg:w-64">
           <PlaybookList slug={slug} />
         </aside>
 
         <div className="min-w-0 flex-1">
-          {mode === "builder" ? (
-            <PlaybookBuilder slug={slug} bbox={bbox} />
-          ) : (
-            <CompareView slug={slug} />
-          )}
+          {mode === "builder" && ready && <PlaybookBuilder slug={slug} bbox={bbox} />}
+          {mode === "builder" && !ready && <Skeleton className="h-full min-h-96 w-full" />}
+          {mode === "optimize" && <OptimizePanel key={slug} slug={slug} />}
+          {mode === "compare" && <CompareView slug={slug} />}
         </div>
       </div>
     </div>

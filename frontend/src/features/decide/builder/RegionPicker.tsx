@@ -3,7 +3,10 @@ import { useTranslation } from "react-i18next";
 
 import { Badge } from "@/components/ui/badge";
 import type { RegionContext } from "@/lib/api";
+import { useDistrictName } from "@/lib/districts";
 import { cn } from "@/lib/utils";
+
+const round = (people: number) => Math.round(people).toLocaleString();
 
 interface RegionPickerProps {
   regions: RegionContext[];
@@ -14,7 +17,12 @@ interface RegionPickerProps {
 export function RegionPicker({ regions, selected, onToggle }: RegionPickerProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
-  const filtered = regions.filter((r) => r.name.toLowerCase().includes(query.toLowerCase()));
+  const name = useDistrictName();
+  const needle = query.toLowerCase();
+  const filtered = regions.filter(
+    (r) => r.name.toLowerCase().includes(needle) || name(r.pcode, r.name).includes(query),
+  );
+  const largest = Math.max(...regions.map((r) => r.at_risk_population), 1);
   const selectedSet = new Set(selected);
 
   return (
@@ -26,7 +34,17 @@ export function RegionPicker({ regions, selected, onToggle }: RegionPickerProps)
         placeholder={t("decide.regionSearch")}
         className="mb-2 w-full rounded-md border border-input bg-surface-raised px-2.5 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
-      <ul className="flex max-h-56 flex-col gap-1 overflow-y-auto pr-1">
+      <div className="mb-2 flex gap-4 text-2xs text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-sm bg-hazard-flood" />
+          {t("risk.hazard.flood")}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-sm bg-hazard-landslide" />
+          {t("risk.hazard.landslide")}
+        </span>
+      </div>
+      <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto pr-1">
         {filtered.map((r) => {
           const on = selectedSet.has(r.pcode);
           return (
@@ -55,12 +73,29 @@ export function RegionPicker({ regions, selected, onToggle }: RegionPickerProps)
                 </span>
                 <span className="flex flex-1 flex-col">
                   <span className="flex items-center gap-1.5">
-                    <span className="text-sm text-foreground">{r.name}</span>
+                    <span className="text-sm text-foreground">{name(r.pcode, r.name)}</span>
                     {r.is_access_impaired && <Badge variant="warn">{t("decide.accessTag")}</Badge>}
                   </span>
-                  <span className="font-mono text-2xs text-muted-foreground">
-                    {t("decide.atRisk")}: {r.at_risk_population.toLocaleString()} ·{" "}
-                    {t("decide.pop")}: {r.population.toLocaleString()}
+                  <span className="text-2xs text-muted-foreground">
+                    {t("decide.atRisk")} {round(r.at_risk_population)}
+                  </span>
+                  <span
+                    className="mt-1 flex h-1.5 gap-0.5"
+                    style={{ width: `${Math.max(2, (r.at_risk_population / largest) * 100)}%` }}
+                    title={`${t("decide.floodShort")} ${round(r.flood_exposed)}, ${t("decide.landslideShort")} ${round(r.landslide_exposed)}`}
+                  >
+                    {r.flood_exposed > 0 && (
+                      <span
+                        className="rounded-sm bg-hazard-flood"
+                        style={{ flexGrow: r.flood_exposed }}
+                      />
+                    )}
+                    {r.landslide_exposed > 0 && (
+                      <span
+                        className="rounded-sm bg-hazard-landslide"
+                        style={{ flexGrow: r.landslide_exposed }}
+                      />
+                    )}
                   </span>
                 </span>
               </button>

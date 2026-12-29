@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { Separator } from "@/components/ui/separator";
 import { ProvenanceBadge } from "@/features/decide/scorecard/ProvenanceBadge";
 import type { ScoreResult, SubMetric } from "@/lib/api";
-import { cn } from "@/lib/utils";
 
 const pct = (score: number) => `${Math.round(score * 100)}%`;
 
@@ -42,14 +41,7 @@ function MetricRow({ metric }: { metric: SubMetric }) {
       </div>
       <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
         <div
-          className={cn(
-            "h-full rounded-full",
-            metric.provenance === "synthetic"
-              ? "bg-signal-warn"
-              : metric.provenance === "assumption"
-                ? "bg-signal-info"
-                : "bg-primary",
-          )}
+          className="h-full rounded-full bg-primary"
           style={{ width: `${Math.round(metric.score * 100)}%` }}
         />
       </div>
@@ -81,8 +73,8 @@ export function Scorecard({ result }: { result: ScoreResult }) {
       </div>
 
       {result.uses_synthetic_data && (
-        <div className="mt-2 flex items-start gap-2 rounded-md border border-signal-warn/30 bg-signal-warn/10 px-2.5 py-1.5 text-2xs text-signal-warn">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <div className="mt-2 flex items-start gap-2 rounded-md border border-signal-warn/30 bg-signal-warn/10 px-2.5 py-1.5 text-2xs text-foreground">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-signal-warn" />
           <span>{t("decide.syntheticBanner")}</span>
         </div>
       )}

@@ -21,27 +21,34 @@ import type { AllocationStrategy } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useUiStore } from "@/store/ui";
 
-function NumberField({
+const MAX_SHELTERS = 500;
+
+export function NumberField({
   label,
   value,
   onChange,
   min = 0,
+  max,
 }: {
   label: string;
   value: number;
   onChange: (v: number) => void;
   min?: number;
+  max?: number;
 }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
-        {label}
-      </span>
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
       <input
         type="number"
         min={min}
+        max={max}
         value={value}
-        onChange={(e) => onChange(Math.max(min, Number(e.target.value) || 0))}
+        onChange={(e) =>
+          onChange(
+            Math.min(max ?? Number.POSITIVE_INFINITY, Math.max(min, Number(e.target.value) || 0)),
+          )
+        }
         className="w-full rounded-md border border-input bg-surface-raised px-2.5 py-1.5 font-mono text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
     </label>
@@ -77,18 +84,18 @@ export function PlaybookBuilder({ slug, bbox }: PlaybookBuilderProps) {
   const update = useUpdatePlaybook(slug);
 
   const levers = draft.levers;
-  const [autoShelters, setAutoShelters] = useState(true);
+  const autoShelters = useDecideStore((s) => s.autoShelters);
+  const setAutoShelters = useDecideStore((s) => s.setAutoShelters);
   const [shelterCap, setShelterCap] = useState(200);
   const [bottomTab, setBottomTab] = useState<"live" | "stress">("live");
 
-  const sheltersInRegions = useSheltersInRegions(slug, levers.priority_region_pcodes);
+  const cap = Math.min(shelterCap, MAX_SHELTERS);
+  const sheltersInRegions = useSheltersInRegions(slug, levers.priority_region_pcodes, cap);
+  const suggested = sheltersInRegions.isPlaceholderData ? undefined : sheltersInRegions.data;
 
-  // Auto-activate shelters within priority regions (capped) when enabled.
   useEffect(() => {
-    if (!autoShelters || !sheltersInRegions.data) return;
-    const ids = sheltersInRegions.data.ids.slice(0, shelterCap);
-    patchLevers({ activated_shelter_ids: ids });
-  }, [autoShelters, sheltersInRegions.data, shelterCap, patchLevers]);
+    if (autoShelters && suggested) patchLevers({ activated_shelter_ids: suggested.ids });
+  }, [autoShelters, suggested, patchLevers]);
 
   const toggleRegion = (pcode: string) => {
     const set = new Set(levers.priority_region_pcodes);
@@ -114,9 +121,8 @@ export function PlaybookBuilder({ slug, bbox }: PlaybookBuilderProps) {
   const sheltersTotal = sheltersInRegions.data?.total ?? 0;
 
   return (
-    <div className="flex h-full min-h-0 gap-3">
-      {/* Lever editor */}
-      <div className="w-[22rem] shrink-0 overflow-y-auto rounded-lg border border-border bg-surface p-4">
+    <div className="flex flex-col gap-3 lg:h-full lg:min-h-0 lg:flex-row">
+      <div className="shrink-0 overflow-y-auto rounded-lg border border-border bg-surface p-4 lg:w-[22rem]">
         <input
           type="text"
           value={draft.name}
@@ -135,6 +141,7 @@ export function PlaybookBuilder({ slug, bbox }: PlaybookBuilderProps) {
               onToggle={toggleRegion}
             />
           )}
+          <p className="mt-2 text-2xs text-muted-foreground">{t("decide.atRiskNote")}</p>
         </Section>
 
         <Separator className="my-3" />
@@ -153,7 +160,7 @@ export function PlaybookBuilder({ slug, bbox }: PlaybookBuilderProps) {
               label={t("decide.maxShelters")}
               value={shelterCap}
               onChange={setShelterCap}
-              min={0}
+              max={MAX_SHELTERS}
             />
           </div>
           <p className="mt-2 text-2xs text-muted-foreground">
@@ -162,7 +169,7 @@ export function PlaybookBuilder({ slug, bbox }: PlaybookBuilderProps) {
               total: sheltersTotal,
             })}
           </p>
-          <p className="text-2xs italic text-muted-foreground">{t("decide.capacityNote")}</p>
+          <p className="mt-1 text-2xs text-muted-foreground">{t("decide.capacityNote")}</p>
         </Section>
 
         <Separator className="my-3" />
@@ -182,7 +189,7 @@ export function PlaybookBuilder({ slug, bbox }: PlaybookBuilderProps) {
             />
           </div>
           <label className="mt-2 flex flex-col gap-1">
-            <span className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground">
               {t("decide.allocation")}
             </span>
             <select
@@ -201,7 +208,7 @@ export function PlaybookBuilder({ slug, bbox }: PlaybookBuilderProps) {
               <option value="even">{t("decide.allocEven")}</option>
             </select>
           </label>
-          <p className="mt-1 text-2xs italic text-muted-foreground">{t("decide.planningNote")}</p>
+          <p className="mt-1 text-2xs text-muted-foreground">{t("decide.planningNote")}</p>
         </Section>
 
         <Separator className="my-3" />
@@ -211,6 +218,7 @@ export function PlaybookBuilder({ slug, bbox }: PlaybookBuilderProps) {
             value={levers.evacuation.at_risk_threshold}
             onChange={(v) => patchLevers({ evacuation: { at_risk_threshold: v } })}
           />
+          <p className="mt-1 text-2xs text-muted-foreground">{t("decide.evacNote")}</p>
         </Section>
 
         <Section title={t("decide.access")}>
@@ -223,7 +231,7 @@ export function PlaybookBuilder({ slug, bbox }: PlaybookBuilderProps) {
             />
             {t("decide.avoidClosed")}
           </label>
-          <p className="mt-1 text-2xs italic text-muted-foreground">{t("decide.closuresNote")}</p>
+          <p className="mt-1 text-2xs text-muted-foreground">{t("decide.closuresNote")}</p>
         </Section>
 
         <Button className="mt-2 w-full" onClick={save} disabled={saving}>
@@ -232,9 +240,8 @@ export function PlaybookBuilder({ slug, bbox }: PlaybookBuilderProps) {
         </Button>
       </div>
 
-      {/* Right column: context map on top, live scorecard below (robust at any width) */}
       <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <div className="min-h-[15rem] flex-1 overflow-hidden rounded-lg border border-border">
+        <div className="h-72 overflow-hidden lg:h-auto lg:min-h-[15rem] lg:flex-1 rounded-lg border border-border">
           <BuilderMap
             key={theme}
             slug={slug}
@@ -245,7 +252,7 @@ export function PlaybookBuilder({ slug, bbox }: PlaybookBuilderProps) {
           />
         </div>
 
-        <div className="max-h-[24rem] shrink-0 overflow-y-auto rounded-lg border border-border bg-surface p-4 lg:max-h-[26rem]">
+        <div className="shrink-0 overflow-y-auto rounded-lg border border-border bg-surface p-4 lg:max-h-[26rem]">
           <div className="mb-3 flex items-center gap-1 rounded-md border border-border bg-surface-raised p-0.5">
             {(["live", "stress"] as const).map((tab) => (
               <button

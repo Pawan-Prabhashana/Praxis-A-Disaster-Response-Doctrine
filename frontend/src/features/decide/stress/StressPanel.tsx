@@ -10,6 +10,9 @@ import { ParamClassBadge } from "@/features/decide/stress/ParamClassBadge";
 import { StressHistogram } from "@/features/decide/stress/StressHistogram";
 import type { StressResult, UncertaintyConfig } from "@/lib/api";
 
+const MIN_ITERATIONS = 50;
+const MAX_ITERATIONS = 5000;
+
 interface StressPanelProps {
   slug: string;
   playbookId: number | null;
@@ -40,78 +43,54 @@ export function StressPanel({ slug, playbookId }: StressPanelProps) {
       params: config.params.map((p) => (p.key === key ? { ...p, enabled: !p.enabled } : p)),
     });
 
-  const result: StressResult | undefined = stress.data?.result ?? runs.data?.[0]?.result;
+  // The mutation remembers its last answer, which may belong to another playbook.
+  const latest = stress.data?.playbook_id === playbookId ? stress.data : runs.data?.[0];
+  const result = latest?.result;
 
-  const run = () => stress.mutate({ id: playbookId, body: { config, n_iterations: nIterations } });
+  const run = () =>
+    stress.mutate({
+      id: playbookId,
+      body: { config, n_iterations: Math.max(MIN_ITERATIONS, nIterations) },
+    });
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-start gap-2 rounded-md border border-signal-info/30 bg-signal-info/10 px-2.5 py-1.5 text-2xs text-signal-info">
-        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <div className="flex items-start gap-2 rounded-md border border-signal-info/30 bg-signal-info/10 px-2.5 py-1.5 text-2xs text-foreground">
+        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-signal-info" />
         <span>{t("decide.stress.epistemic")}</span>
       </div>
 
-      {/* Config */}
-      <div>
-        <div className="mb-2 flex items-center gap-3">
-          <label className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-            {t("decide.stress.iterationsLabel")}
-            <input
-              type="number"
-              min={50}
-              max={5000}
-              step={50}
-              value={nIterations}
-              onChange={(e) => setNIterations(Math.max(50, Math.min(5000, Number(e.target.value))))}
-              className="w-20 rounded-md border border-input bg-surface-raised px-2 py-1 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-          </label>
-          <label className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-            {t("decide.stress.targetLabel")}
-            <input
-              type="number"
-              min={0}
-              max={100}
-              value={config.target_score}
-              onChange={(e) =>
-                setConfig({
-                  ...config,
-                  target_score: Math.max(0, Math.min(100, Number(e.target.value))),
-                })
-              }
-              className="w-16 rounded-md border border-input bg-surface-raised px-2 py-1 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-          </label>
-        </div>
-
-        <ul className="flex flex-col gap-1.5">
-          {config.params.map((p) => (
-            <li key={p.key} className="rounded-md border border-border bg-surface-raised p-2">
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={p.enabled}
-                  onChange={() => toggleParam(p.key)}
-                  aria-label={p.label}
-                  className="h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"
-                />
-                <span className="flex-1 text-sm text-foreground">{p.label}</span>
-                <ParamClassBadge paramClass={p.param_class} />
-              </div>
-              <div className="ml-6 mt-0.5 font-mono text-2xs text-muted-foreground">
-                {p.distribution.kind === "triangular"
-                  ? `triangular(min ${p.distribution.low}, mode ${p.distribution.mode}, max ${p.distribution.high})`
-                  : p.distribution.kind}
-              </div>
-              <details className="ml-6 mt-0.5 text-2xs text-muted-foreground">
-                <summary className="cursor-pointer select-none">{t("decide.stress.basis")}</summary>
-                <p className="mt-0.5">{p.basis}</p>
-              </details>
-            </li>
-          ))}
-        </ul>
-
-        <Button className="mt-3 w-full" onClick={run} disabled={stress.isPending}>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          {t("decide.stress.iterationsLabel")}
+          <input
+            type="number"
+            min={MIN_ITERATIONS}
+            max={MAX_ITERATIONS}
+            step={50}
+            value={nIterations}
+            onChange={(e) => setNIterations(Math.min(MAX_ITERATIONS, Number(e.target.value)))}
+            onBlur={() => setNIterations((n) => Math.max(MIN_ITERATIONS, n))}
+            className="w-24 rounded-md border border-input bg-surface-raised px-2 py-1.5 font-mono text-xs text-foreground"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          {t("decide.stress.targetLabel")}
+          <input
+            type="number"
+            min={0}
+            max={100}
+            value={config.target_score}
+            onChange={(e) =>
+              setConfig({
+                ...config,
+                target_score: Math.max(0, Math.min(100, Number(e.target.value))),
+              })
+            }
+            className="w-20 rounded-md border border-input bg-surface-raised px-2 py-1.5 font-mono text-xs text-foreground"
+          />
+        </label>
+        <Button className="flex-1" onClick={run} disabled={stress.isPending}>
           {stress.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
@@ -119,18 +98,38 @@ export function StressPanel({ slug, playbookId }: StressPanelProps) {
           )}
           {t("decide.stress.run")}
         </Button>
-        {stress.isError && (
-          <p className="mt-1 text-2xs text-signal-crit">{t("decide.stress.error")}</p>
-        )}
       </div>
+      {stress.isError && <p className="text-xs text-signal-crit">{t("decide.stress.error")}</p>}
 
-      {/* Results */}
-      {result && (
-        <>
-          <Separator />
-          <StressResultView result={result} />
-        </>
-      )}
+      {result && <StressResultView result={result} />}
+
+      <Separator />
+      <ul className="flex flex-col gap-1.5">
+        {config.params.map((p) => (
+          <li key={p.key} className="rounded-md border border-border bg-surface-raised p-2">
+            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={p.enabled}
+                onChange={() => toggleParam(p.key)}
+                aria-label={p.label}
+                className="h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"
+              />
+              <span className="flex-1 text-sm text-foreground">{p.label}</span>
+              <ParamClassBadge paramClass={p.param_class} />
+            </div>
+            <div className="ml-6 mt-0.5 font-mono text-2xs text-muted-foreground">
+              {p.distribution.kind === "triangular"
+                ? `triangular(min ${p.distribution.low}, mode ${p.distribution.mode}, max ${p.distribution.high})`
+                : p.distribution.kind}
+            </div>
+            <details className="ml-6 mt-0.5 text-2xs text-muted-foreground">
+              <summary className="cursor-pointer select-none">{t("decide.stress.basis")}</summary>
+              <p className="mt-0.5">{p.basis}</p>
+            </details>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

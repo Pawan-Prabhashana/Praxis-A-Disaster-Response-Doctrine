@@ -25,6 +25,7 @@ export function PlaybookList({ slug }: { slug: string }) {
   const startNew = useDecideStore((s) => s.startNew);
   const editPlaybook = useDecideStore((s) => s.editPlaybook);
   const compareIds = useDecideStore((s) => s.compareIds);
+  const forget = useDecideStore((s) => s.forget);
   const toggleCompare = useDecideStore((s) => s.toggleCompare);
 
   const onNew = () => startNew(defaults.data ?? EMPTY_LEVERS);
@@ -86,7 +87,7 @@ export function PlaybookList({ slug }: { slug: string }) {
                         {pb.score_result ? pb.score_result.overall.toFixed(1) : "—"}
                       </span>
                     </button>
-                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                       <button
                         type="button"
                         onClick={() => onDuplicate(pb)}
@@ -97,7 +98,7 @@ export function PlaybookList({ slug }: { slug: string }) {
                       </button>
                       <button
                         type="button"
-                        onClick={() => remove.mutate(pb.id)}
+                        onClick={() => remove.mutate(pb.id, { onSuccess: () => forget(pb.id) })}
                         aria-label={t("decide.delete")}
                         className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-signal-crit"
                       >
