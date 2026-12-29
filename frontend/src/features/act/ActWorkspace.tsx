@@ -22,8 +22,9 @@ export function ActWorkspace() {
   const [activeBriefId, setActiveBriefId] = useState<number | null>(null);
 
   // Default to the first saved playbook once loaded.
+  // Keep the choice valid: playbooks change with the scenario and can be deleted.
   useEffect(() => {
-    if (playbookId == null && playbooks.data && playbooks.data.length > 0) {
+    if (playbooks.data && !playbooks.data.some((p) => p.id === playbookId)) {
       setPlaybookId(playbooks.data[0]?.id ?? null);
     }
   }, [playbooks.data, playbookId]);
@@ -75,9 +76,8 @@ export function ActWorkspace() {
   }
 
   return (
-    <div className="flex h-full min-h-0 gap-3 p-3">
-      {/* Controls rail */}
-      <aside className="flex w-72 shrink-0 flex-col gap-4 overflow-y-auto rounded-lg border border-border bg-surface p-3">
+    <div className="flex flex-col gap-3 p-3 lg:h-full lg:min-h-0 lg:flex-row">
+      <aside className="flex shrink-0 flex-col gap-4 overflow-y-auto rounded-lg border border-border bg-surface p-3 lg:w-72">
         <div>
           <h2 className="mb-2 text-sm font-semibold text-foreground">{t("act.pickPlaybook")}</h2>
           {playbooks.isLoading ? (
@@ -177,7 +177,7 @@ export function ActWorkspace() {
             </>
           )}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-5">
+        <div className="flex-1 p-4 lg:min-h-0 lg:overflow-y-auto lg:p-5">
           {create.isPending || briefQuery.isLoading ? (
             <div className="mx-auto flex max-w-3xl flex-col gap-3">
               <Skeleton className="h-8 w-2/3" />

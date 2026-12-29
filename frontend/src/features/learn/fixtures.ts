@@ -5,7 +5,9 @@ function dc(p: Partial<DistrictComparison> & { pcode: string; name: string }): D
     at_risk_population: 0,
     is_priority: true,
     predicted_rank: 1,
+    flood_only_rank: 1,
     deaths: 0,
+    missing: 0,
     affected: 0,
     houses_destroyed: 0,
     incident_count: 0,
@@ -82,6 +84,15 @@ export const AFTER_ACTION: AfterAction = {
       n_districts: 3,
       n_with_data: 2,
     },
+    flood_only_alignment: {
+      spearman: -0.7,
+      label: "inverted",
+      top_k: 3,
+      top_k_overlap: 1,
+      n_districts: 3,
+      n_with_data: 2,
+    },
+    outcome_source: "DesInventar Sri Lanka",
     strategy_impact: {
       impact_captured_pct: 28,
       top_k: 3,
@@ -98,7 +109,7 @@ export const AFTER_ACTION: AfterAction = {
   lessons: {
     version: 1,
     assessment:
-      "This is a predicted-vs-recorded review comparing the Praxis at-risk ranking against the actual recorded 2017 impact — not the outcome of executing the plan.",
+      "This is a predicted-vs-recorded review comparing the Praxis at-risk ranking against the actual recorded 2017 impact, not the outcome of executing the plan.",
     lessons: [
       {
         key: "strategy_impact",
@@ -110,9 +121,9 @@ export const AFTER_ACTION: AfterAction = {
       {
         key: "model_validation",
         severity: "crit",
-        title: "Model check (scenario-level): flood-exposure vs recorded impact — inverted",
+        title: "Model check (scenario-level): flood-exposure vs recorded impact: inverted",
         detail:
-          "Praxis's at-risk model correlates inverted with recorded impact (Spearman -0.5). This validates the model, not this strategy — it is identical for every playbook.",
+          "Praxis's at-risk model correlates inverted with recorded impact (Spearman -0.5). This validates the model, not this strategy, it is identical for every playbook.",
       },
       {
         key: "model_mis_rank",

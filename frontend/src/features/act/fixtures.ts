@@ -99,7 +99,7 @@ export const TEMPLATE_BRIEF: Brief = {
   content: {
     version: 1,
     generator: "template",
-    headline: "Operational brief — Wide coverage",
+    headline: "Operational brief: Wide coverage",
     sections: [
       {
         key: "situation",

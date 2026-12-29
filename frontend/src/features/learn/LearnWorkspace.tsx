@@ -22,15 +22,14 @@ export function LearnWorkspace() {
   const [playbookId, setPlaybookId] = useState<number | null>(null);
   const [activeId, setActiveId] = useState<number | null>(null);
 
+  // Keep the choice valid: playbooks change with the scenario and can be deleted.
   useEffect(() => {
-    if (playbookId == null && playbooks.data && playbooks.data.length > 0) {
+    if (playbooks.data && !playbooks.data.some((p) => p.id === playbookId)) {
       setPlaybookId(playbooks.data[0]?.id ?? null);
     }
   }, [playbooks.data, playbookId]);
 
-  // Recorded-outcomes availability: an event post-dating the DesInventar record
-  // (ends 2019) has no outcomes, so Learn shows an explicit no-outcomes state
-  // rather than empty/zero tables, and generating a review is disabled.
+  // Without a loss source there is nothing to compare, so say so rather than show zeros.
   const outcomes = useQuery({
     queryKey: ["recorded-outcomes", slug],
     queryFn: () => api.recordedOutcomes(slug as string),
@@ -72,8 +71,8 @@ export function LearnWorkspace() {
   }
 
   return (
-    <div className="flex h-full min-h-0 gap-3 p-3">
-      <aside className="flex w-72 shrink-0 flex-col gap-4 overflow-y-auto rounded-lg border border-border bg-surface p-3">
+    <div className="flex flex-col gap-3 p-3 lg:h-full lg:min-h-0 lg:flex-row">
+      <aside className="flex shrink-0 flex-col gap-4 overflow-y-auto rounded-lg border border-border bg-surface p-3 lg:w-72">
         <div>
           <h2 className="mb-2 text-sm font-semibold text-foreground">{t("learn.pickPlaybook")}</h2>
           {playbooks.isLoading ? (
@@ -120,7 +119,7 @@ export function LearnWorkspace() {
         {create.isError && <p className="text-2xs text-signal-crit">{t("learn.generateError")}</p>}
       </aside>
 
-      <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-surface p-5">
+      <div className="min-w-0 flex-1 rounded-lg border border-border bg-surface p-4 lg:min-h-0 lg:overflow-y-auto lg:p-5">
         {noOutcomes ? (
           <div
             className="flex h-full flex-col items-center justify-center gap-3 text-center"

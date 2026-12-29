@@ -14,6 +14,7 @@ import {
 } from "recharts";
 
 import type { DistrictComparison } from "@/lib/api";
+import { useDistrictName } from "@/lib/districts";
 
 interface RankScatterProps {
   districts: DistrictComparison[];
@@ -27,6 +28,7 @@ interface RankScatterProps {
  */
 export function RankScatter({ districts }: RankScatterProps) {
   const { t } = useTranslation();
+  const name = useDistrictName();
   const withData = districts.filter((d) => d.has_data);
   const n = withData.length;
   if (n < 2) return null;
@@ -37,15 +39,20 @@ export function RankScatter({ districts }: RankScatterProps) {
     return "hsl(var(--signal-ok))";
   };
 
-  const data = withData.map((d) => ({ x: d.predicted_rank, y: d.impact_rank, name: d.name }));
+  const data = withData.map((d) => ({
+    x: d.predicted_rank,
+    y: d.impact_rank,
+    name: name(d.pcode, d.name),
+  }));
+  const ticks = [1, ...[5, 10, 15, 20, 25].filter((v) => v <= n)];
   const domain = [0.5, n + 0.5] as [number, number];
   const axisTick = { fontSize: 10, fill: "hsl(var(--muted-foreground))" };
 
   return (
-    <div className="h-64 w-full">
+    <div className="h-80 w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <ScatterChart margin={{ top: 12, right: 24, bottom: 28, left: 8 }}>
-          <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" />
+        <ScatterChart margin={{ top: 22, right: 36, bottom: 28, left: 8 }}>
+          <CartesianGrid stroke="hsl(var(--border))" />
           <ReferenceLine
             segment={[
               { x: 1, y: 1 },
@@ -59,7 +66,8 @@ export function RankScatter({ districts }: RankScatterProps) {
             dataKey="x"
             domain={domain}
             reversed
-            allowDecimals={false}
+            ticks={ticks}
+            interval={0}
             tick={axisTick}
             tickLine={false}
             axisLine={{ stroke: "hsl(var(--border))" }}
@@ -75,7 +83,8 @@ export function RankScatter({ districts }: RankScatterProps) {
             dataKey="y"
             domain={domain}
             reversed
-            allowDecimals={false}
+            ticks={ticks}
+            interval={0}
             tick={axisTick}
             tickLine={false}
             axisLine={{ stroke: "hsl(var(--border))" }}

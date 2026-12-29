@@ -10,7 +10,7 @@ import type { Brief } from "@/lib/api";
 describe("BriefDocument", () => {
   it("renders the headline, sections, and the deterministic scorecard", () => {
     render(<BriefDocument brief={TEMPLATE_BRIEF} />);
-    expect(screen.getByText("Operational brief — Wide coverage")).toBeInTheDocument();
+    expect(screen.getByText("Operational brief: Wide coverage")).toBeInTheDocument();
     expect(screen.getByText("Situation overview")).toBeInTheDocument();
     expect(screen.getByText("Expected performance")).toBeInTheDocument();
     // Overall score from the scorecard table.
@@ -20,9 +20,9 @@ describe("BriefDocument", () => {
   it("preserves honesty flags: synthetic warning and provenance badges", () => {
     render(<BriefDocument brief={TEMPLATE_BRIEF} />);
     // Synthetic influence -> warning banner.
-    expect(screen.getByText(/synthetic sample data/i)).toBeInTheDocument();
-    // The synthetic metric carries a "sample" provenance badge.
-    expect(screen.getByText("sample")).toBeInTheDocument();
+    expect(screen.getByText(/rest on inferred road closures/i)).toBeInTheDocument();
+    // The synthetic metric carries an "inferred" provenance badge.
+    expect(screen.getByText("inferred")).toBeInTheDocument();
     expect(screen.getByText("real")).toBeInTheDocument();
   });
 

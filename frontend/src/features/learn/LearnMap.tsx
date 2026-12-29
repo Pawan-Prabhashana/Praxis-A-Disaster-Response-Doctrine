@@ -156,16 +156,13 @@ export function LearnMap({ slug, theme, bbox, impactByPcode, priorityPcodes }: L
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !bbox) return;
-    const fit = () =>
-      map.fitBounds(
-        [
-          [bbox[0], bbox[1]],
-          [bbox[2], bbox[3]],
-        ],
-        { padding: 20, duration: 400 },
-      );
-    if (map.isStyleLoaded()) fit();
-    else map.once("load", fit);
+    map.fitBounds(
+      [
+        [bbox[0], bbox[1]],
+        [bbox[2], bbox[3]],
+      ],
+      { padding: 20, duration: 400 },
+    );
   }, [bbox]);
 
   return <div ref={containerRef} className="h-full w-full" aria-label="Recorded impact map" />;

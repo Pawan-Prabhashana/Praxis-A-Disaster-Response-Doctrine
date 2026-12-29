@@ -61,13 +61,13 @@ function HonestyBanner({ brief }: { brief: Brief }) {
   const ai = brief.content.generator === "llm";
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-start gap-2 rounded-md border border-signal-info/30 bg-signal-info/10 px-3 py-2 text-2xs text-signal-info">
-        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+      <div className="flex items-start gap-2 rounded-md border border-signal-info/30 bg-signal-info/10 px-3 py-2 text-2xs text-foreground">
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-signal-info" />
         <span>{ai ? t("act.validatedNote") : t("act.templateNote")}</span>
       </div>
       {brief.facts.uses_synthetic_data && (
-        <div className="flex items-start gap-2 rounded-md border border-signal-warn/30 bg-signal-warn/10 px-3 py-2 text-2xs text-signal-warn">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+        <div className="flex items-start gap-2 rounded-md border border-signal-warn/30 bg-signal-warn/10 px-3 py-2 text-2xs text-foreground">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-signal-warn" />
           <span>{t("act.syntheticWarn")}</span>
         </div>
       )}

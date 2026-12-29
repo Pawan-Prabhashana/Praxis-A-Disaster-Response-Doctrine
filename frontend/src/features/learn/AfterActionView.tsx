@@ -5,7 +5,8 @@ import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { LearnMap } from "@/features/learn/LearnMap";
 import { RankScatter } from "@/features/learn/RankScatter";
-import type { AfterAction, DistrictComparison, LessonSeverity } from "@/lib/api";
+import type { AfterAction, AlignmentMeasure, DistrictComparison, LessonSeverity } from "@/lib/api";
+import { useDistrictName } from "@/lib/districts";
 import { useUiStore } from "@/store/ui";
 
 const num = (v: number) => Math.round(v).toLocaleString();
@@ -30,6 +31,7 @@ interface AfterActionViewProps {
 export function AfterActionView({ aa, bbox }: AfterActionViewProps) {
   const { t } = useTranslation();
   const theme = useUiStore((s) => s.theme);
+  const name = useDistrictName();
   const { result, lessons } = aa;
 
   const impactByPcode = useMemo(
@@ -43,16 +45,16 @@ export function AfterActionView({ aa, bbox }: AfterActionViewProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Framing — predicted vs recorded (mandatory honest framing). */}
-      <div className="flex items-start gap-2 rounded-md border border-signal-info/30 bg-signal-info/10 px-3 py-2 text-2xs text-signal-info">
-        <Info className="mt-0.5 h-4 w-4 shrink-0" />
-        <span>{t("learn.framing", { year: result.event_year ?? "—" })}</span>
+      <div className="flex items-start gap-2 rounded-md border border-signal-info/30 bg-signal-info/10 px-3 py-2 text-2xs text-foreground">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-signal-info" />
+        <span>
+          {t("learn.framing", { year: result.event_year ?? "—" })}{" "}
+          {result.outcome_source && t("learn.source", { source: result.outcome_source })}
+        </span>
       </div>
 
-      {/* HEADLINE — per-strategy verdict (differs per playbook). */}
       <StrategyImpactCallout aa={aa} />
 
-      {/* Model validation (scenario-level; identical for every playbook). */}
       <AlignmentCallout aa={aa} />
 
       {/* Map + assessment. */}
@@ -106,9 +108,9 @@ export function AfterActionView({ aa, bbox }: AfterActionViewProps) {
           <ul className="flex flex-col gap-1 text-2xs text-muted-foreground">
             {result.blind_spots.map((d) => (
               <li key={d.pcode}>
-                <span className="font-medium text-foreground">{d.name}</span> —{" "}
+                <span className="font-medium text-foreground">{name(d.pcode, d.name)}</span>:{" "}
                 {t("learn.blindSpotDetail", {
-                  deaths: num(d.deaths),
+                  deaths: num(d.deaths + (d.missing ?? 0)),
                   affected: num(d.affected),
                 })}
               </li>
@@ -178,25 +180,61 @@ function StrategyImpactCallout({ aa }: { aa: AfterAction }) {
   );
 }
 
+/** How well each risk estimate ranked the districts, on a -1 to 1 scale. */
 function AlignmentCallout({ aa }: { aa: AfterAction }) {
   const { t } = useTranslation();
-  const a = aa.result.alignment;
-  const variant = ALIGN_VARIANT[a.label] ?? "info";
+  const { alignment, flood_only_alignment: floodOnly } = aa.result;
+  const rows: { key: string; label: string; measure: AlignmentMeasure; bar: string }[] = [
+    ...(floodOnly
+      ? [
+          {
+            key: "flood",
+            label: t("learn.floodOnly"),
+            measure: floodOnly,
+            bar: "bg-muted-foreground/60",
+          },
+        ]
+      : []),
+    {
+      key: "multi",
+      label: floodOnly ? t("learn.multiHazard") : t("learn.colPredRank"),
+      measure: alignment,
+      bar: "bg-primary",
+    },
+  ];
   return (
     <div className="rounded-lg border border-border bg-surface-raised p-3">
-      <div className="mb-1 flex items-center gap-2">
-        <h3 className="text-sm font-semibold text-foreground">{t("learn.modelCheckTitle")}</h3>
-        <Badge variant={variant}>{t(`learn.alignLabel.${a.label}`)}</Badge>
-      </div>
-      <p className="text-sm text-surface-foreground">
-        {t("learn.modelCheckSummary", {
-          rho: a.spearman,
-          overlap: a.top_k_overlap,
-          k: a.top_k,
-          n: a.n_with_data,
-        })}
+      <h3 className="text-sm font-semibold text-foreground">{t("learn.modelCheckTitle")}</h3>
+      <ul className="mt-3 flex max-w-2xl flex-col gap-2.5">
+        {rows.map(({ key, label, measure, bar }) => (
+          <li
+            key={key}
+            className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 text-sm sm:grid-cols-[10rem_1fr_10rem]"
+          >
+            <span className="text-foreground">{label}</span>
+            <span className="relative order-last col-span-2 h-3 sm:order-none sm:col-span-1">
+              <span className="absolute inset-x-0 top-1/2 h-px bg-border" />
+              <span className="absolute -inset-y-0.5 left-1/2 w-px bg-muted-foreground/60" />
+              <span
+                className={`absolute inset-y-0 ${bar} ${measure.spearman < 0 ? "right-1/2 rounded-l" : "left-1/2 rounded-r"}`}
+                style={{ width: `${Math.abs(measure.spearman) * 50}%` }}
+              />
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="w-12 text-right font-mono font-semibold text-foreground">
+                {measure.spearman.toFixed(2)}
+              </span>
+              <Badge variant={ALIGN_VARIANT[measure.label] ?? "info"}>
+                {t(`learn.alignLabel.${measure.label}`)}
+              </Badge>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-xs text-muted-foreground">
+        {t("learn.modelCheckSummary", { overlap: alignment.top_k_overlap, k: alignment.top_k })}{" "}
+        {t("learn.modelCheckNote")}
       </p>
-      <p className="mt-1 text-2xs text-muted-foreground">{t("learn.modelCheckNote")}</p>
     </div>
   );
 }
@@ -209,6 +247,7 @@ function RecordedImpactTable({
   year: number | null;
 }) {
   const { t } = useTranslation();
+  const name = useDistrictName();
   const rows = [...districts].sort((a, b) => a.impact_rank - b.impact_rank);
   return (
     <div className="overflow-hidden rounded-lg border border-border">
@@ -224,7 +263,9 @@ function RecordedImpactTable({
             <tr>
               <th className="px-3 py-1.5 font-medium">{t("learn.colDistrict")}</th>
               <th className="px-3 py-1.5 text-right font-medium">{t("learn.colPredRank")}</th>
+              <th className="px-3 py-1.5 text-right font-medium">{t("learn.colFloodRank")}</th>
               <th className="px-3 py-1.5 text-right font-medium">{t("learn.colDeaths")}</th>
+              <th className="px-3 py-1.5 text-right font-medium">{t("learn.colMissing")}</th>
               <th className="px-3 py-1.5 text-right font-medium">{t("learn.colAffected")}</th>
               <th className="px-3 py-1.5 text-right font-medium">{t("learn.colHouses")}</th>
               <th className="px-3 py-1.5 text-right font-medium">{t("learn.colImpact")}</th>
@@ -235,7 +276,7 @@ function RecordedImpactTable({
             {rows.map((d) => (
               <tr key={d.pcode} className="border-t border-border">
                 <td className="px-3 py-1.5">
-                  <span className="text-foreground">{d.name}</span>
+                  <span className="text-foreground">{name(d.pcode, d.name)}</span>
                   {d.under_prioritised && (
                     <span className="ml-1.5 text-signal-crit">{t("learn.underTag")}</span>
                   )}
@@ -248,10 +289,16 @@ function RecordedImpactTable({
                 <td className="px-3 py-1.5 text-right font-mono text-muted-foreground">
                   #{d.predicted_rank}
                 </td>
+                <td className="px-3 py-1.5 text-right font-mono text-muted-foreground">
+                  {d.flood_only_rank ? `#${d.flood_only_rank}` : "—"}
+                </td>
                 {d.has_data ? (
                   <>
                     <td className="px-3 py-1.5 text-right font-mono text-foreground">
                       {num(d.deaths)}
+                    </td>
+                    <td className="px-3 py-1.5 text-right font-mono text-foreground">
+                      {num(d.missing ?? 0)}
                     </td>
                     <td className="px-3 py-1.5 text-right font-mono text-foreground">
                       {num(d.affected)}
@@ -267,7 +314,7 @@ function RecordedImpactTable({
                     </td>
                   </>
                 ) : (
-                  <td className="px-3 py-1.5 text-muted-foreground" colSpan={5}>
+                  <td className="px-3 py-1.5 text-muted-foreground" colSpan={6}>
                     {t("learn.noData")}
                   </td>
                 )}
