@@ -26,6 +26,13 @@ WEIGHTS: dict[str, float] = {
     "resource_adequacy": 0.20,
 }
 
+# Population coverage is a PRECONDITION, not just one averageable term: a response
+# that reaches only a small share of the at-risk population is an incomplete
+# response and cannot earn a middling overall by over-resourcing the few it
+# covers. The overall is scaled by a coverage gate that ramps linearly from 0 to
+# 1 as coverage rises to COVERAGE_FULL, then stays 1. See docs/SCORING.md.
+COVERAGE_FULL = 0.4
+
 
 def _safe_ratio(numerator: float, denominator: float) -> float:
     """Clamp numerator/denominator to [0, 1]; 0 when the denominator is 0."""
@@ -63,7 +70,9 @@ def score(inputs: ScoringInputs) -> ScoreResult:
     # 2. Shelter adequacy (real capacity + documented assumption for nulls).
     activated_capacity = inputs.shelters.capacity_known + inputs.shelters.capacity_assumed
     if people_needing_shelter <= 0:
-        shelter_score = 1.0 if inputs.shelters.activated_count > 0 else 0.0
+        # No covered population needing shelter → no adequacy credit. (A strategy
+        # that prioritises nobody must NOT bank a full shelter score.)
+        shelter_score = 0.0
     else:
         shelter_score = _safe_ratio(activated_capacity, people_needing_shelter)
     shelter_notes: list[str] = []
@@ -116,7 +125,8 @@ def score(inputs: ScoringInputs) -> ScoreResult:
         inputs.resources.response_teams * a.team_capacity + inputs.resources.boats * a.boat_capacity
     )
     if people_needing_shelter <= 0:
-        resource_score = 1.0 if response_capacity > 0 else 0.0
+        # No covered population to resource → no adequacy credit (see shelter).
+        resource_score = 0.0
     else:
         resource_score = _safe_ratio(response_capacity, people_needing_shelter)
     metrics.append(
@@ -138,7 +148,14 @@ def score(inputs: ScoringInputs) -> ScoreResult:
         )
     )
 
-    overall = round(100.0 * sum(m.score * m.weight for m in metrics), 1)
+    # Coverage gate: the overall is scaled down when the response reaches less
+    # than COVERAGE_FULL of the at-risk population, so partial/empty plans cannot
+    # earn a middling score by over-resourcing a sliver. At/above COVERAGE_FULL
+    # the gate is 1.0 (no penalty), so it never distorts well-covering plans.
+    coverage_ratio = _safe_ratio(covered_at_risk, total_at_risk)
+    coverage_gate = min(1.0, coverage_ratio / COVERAGE_FULL) if COVERAGE_FULL > 0 else 1.0
+    weighted = sum(m.score * m.weight for m in metrics)
+    overall = round(100.0 * weighted * coverage_gate, 1)
 
     # Coverage gaps: at-risk regions left out of the priority set.
     gaps = sorted(
@@ -154,6 +171,12 @@ def score(inputs: ScoringInputs) -> ScoreResult:
         f"Displacement rate: {a.displacement_rate:.0%} of at-risk population needs shelter.",
         "At-risk population is areal-weighted (uniform density within a district).",
     ]
+    if coverage_gate < 1.0:
+        assumptions_used.append(
+            f"Coverage gate {coverage_gate:.0%}: this plan reaches under "
+            f"{COVERAGE_FULL:.0%} of the at-risk population, so the overall is "
+            "scaled down (a partial response is an incomplete response)."
+        )
     if inputs.shelters.assumed_capacity_count > 0:
         assumptions_used.append("Some shelter capacities are planning assumptions.")
     assumptions_used.append("Resource posture is a user-entered planning input.")
@@ -167,6 +190,7 @@ def score(inputs: ScoringInputs) -> ScoreResult:
             "covered_at_risk": round(covered_at_risk),
             "people_needing_shelter": round(people_needing_shelter),
             "uncovered_at_risk": round(total_at_risk - covered_at_risk),
+            "coverage_gate": round(coverage_gate, 3),
         },
         uses_synthetic_data=True,  # accessibility always relies on synthetic closures
         assumptions_used=assumptions_used,

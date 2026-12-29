@@ -79,7 +79,12 @@ it to its point value, so the engine reduces **exactly** to the deterministic co
 - **Distribution:** `triangular(min 0.80, mode 1.00, max 1.25)` — a multiplier on
   the areal-weighted at-risk estimate, applied **correlated across all regions**
   in an iteration (a systematic, not per-region, error).
-- **Drives:** population coverage denominators, shelter/resource need.
+- **Drives:** shelter/resource **need** (via covered-at-risk → people needing
+  shelter). *Honest note:* because it scales every district equally, it **cancels
+  in the population-coverage ratio** (`covered/total`), so this parameter does not
+  move the coverage metric — by design, not a bug. It bites on shelter and resource
+  adequacy, where the absolute need grows. A future per-district (uncorrelated)
+  error model would also perturb coverage; that is deliberately not claimed here.
 - **Basis:** Multiplicative error on the at-risk estimate, which rests on a
   **uniform-population-density** assumption over the district/flood overlap (see
   `SCORING.md`). A systematic **+/-20-25%** band represents a planning estimate of

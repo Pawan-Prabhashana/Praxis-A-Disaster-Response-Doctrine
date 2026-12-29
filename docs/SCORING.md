@@ -58,7 +58,10 @@ on the assumption is reported and the metric is flagged `assumption`.
 
 ## Metrics & weights
 
-Overall score: `100 × Σ (sub_score × weight)`, weights summing to 1.0.
+Overall score: `100 × Σ (sub_score × weight) × coverage_gate`, weights summing to
+1.0. The **coverage gate** (see below) makes population coverage a *precondition*,
+not just one averageable term — so a plan that reaches almost none of the at-risk
+population cannot bank a middling overall by over-resourcing the few it covers.
 
 | Metric | Weight | Provenance |
 | ------ | -----: | ---------- |
@@ -83,10 +86,18 @@ total, priority-region count.
 ```
 activated_capacity = Σ capacity(s)          for activated shelters with real capacity
                    + Σ assumed_capacity(s)  for activated shelters without capacity
-score = clamp01( activated_capacity / people_needing_shelter )   (1.0 if need = 0)
+score = clamp01( activated_capacity / people_needing_shelter )   (0.0 if need = 0)
 ```
 
-Raw: activated_capacity, capacity_known, capacity_assumed, assumed_capacity_count,
+`people_needing_shelter = displacement_rate × covered_at_risk` is **covered-based**
+(the need of the population the plan actually prioritises), which is what makes the
+robustness reversal meaningful — a concentrated plan genuinely over-covers its
+population and stays adequate under a displacement spike. The consequence: a plan
+that prioritises **nobody** has `need = 0` → **score 0** (no covered population to
+shelter → no adequacy credit; it does NOT bank a vacuous 1.0). Over-provisioning
+beyond need plateaus at 1.0 by design — more shelter than the covered need has no
+marginal value in the point score; its value shows up as *robustness* in the
+stress-test. Raw: activated_capacity, capacity_known, capacity_assumed, assumed_capacity_count,
 people_needing_shelter, activated_shelters. Flagged `assumption` when
 `assumed_capacity_count > 0`, with a note stating how many shelters used it.
 
@@ -106,12 +117,32 @@ reachable_activated, activated_shelters, access_impaired priority regions.
 
 ```
 response_capacity = teams × team_capacity + boats × boat_capacity
-score = clamp01( response_capacity / people_needing_shelter )   (1.0 if need = 0)
+score = clamp01( response_capacity / people_needing_shelter )   (0.0 if need = 0)
 ```
 
 Resource posture (teams, boats, allocation) is a **user-entered planning
-decision variable**, not real data — always flagged `assumption`. Raw:
-response_capacity, teams, boats, people_needing_shelter, allocation.
+decision variable**, not real data — always flagged `assumption`. Team/boat counts
+are capped at realistic national-mobilisation maxima (teams ≤ 5000, boats ≤ 2000)
+so the scorecard cannot be gamed with absurd inputs. As with shelter, `need = 0`
+(no covered population) → **score 0**, and over-provisioning beyond need plateaus at
+1.0 (its value is robustness, not point score). Raw: response_capacity, teams,
+boats, people_needing_shelter, allocation.
+
+### Coverage gate (precondition on the overall)
+
+```
+coverage_ratio = covered_at_risk / total_at_risk
+coverage_gate  = min(1, coverage_ratio / COVERAGE_FULL)     COVERAGE_FULL = 0.40
+overall        = round(100 × Σ(sub_score × weight) × coverage_gate, 1)
+```
+
+A response that reaches at least **40%** of the at-risk population earns full
+weight (gate = 1.0, no distortion — both showcase playbooks sit above this, so
+their scores and the robustness reversal are unchanged). Below 40% the overall is
+scaled down proportionally, so a plan covering a sliver of the population — even
+with unlimited resources — scores near the floor (a partial response is an
+incomplete response). An empty plan scores **0**. `totals.coverage_gate` reports
+the applied factor, and an assumptions note fires when it is < 1.
 
 ### Coverage gaps (surfaced, not weighted)
 

@@ -18,10 +18,16 @@ class EvacuationPolicy(BaseModel):
 
 
 class ResourcePosture(BaseModel):
-    """User-entered planning decision variables (not real-data)."""
+    """User-entered planning decision variables (not real-data).
 
-    response_teams: int = Field(default=0, ge=0, le=100000)
-    boats: int = Field(default=0, ge=0, le=100000)
+    Team/boat counts are capped at realistic national-mobilisation maxima so the
+    scorecard cannot be gamed with absurd inputs. Meeting the modelled need is
+    full adequacy (1.0); over-provisioning beyond need has no marginal value in
+    the point score — its value shows up as robustness in the stress-test.
+    """
+
+    response_teams: int = Field(default=0, ge=0, le=5000)
+    boats: int = Field(default=0, ge=0, le=2000)
     allocation: Literal["proportional_to_need", "even"] = "proportional_to_need"
 
 
