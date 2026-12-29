@@ -24,6 +24,7 @@ import shapely
 from scipy.io import netcdf_file
 
 from app.core.logging import get_logger
+from app.etl.boundaries import read_boundaries
 from app.etl.desinventar_cards import iter_cards
 from app.etl.hdx import get_dataset
 from app.etl.http import CACHE_DIR, download_file
@@ -64,7 +65,7 @@ _POINTS_PER_DISTRICT = 3
 def _boundaries(level: int) -> gpd.GeoDataFrame:
     resource = get_dataset("cod-ab-lka").find(name_contains="admin_boundaries", fmt="SHP")
     path = download_file(resource.url, "lka_admin_boundaries.shp.zip")
-    return gpd.read_file(f"/vsizip/{path}/lka_admin{level}.shp").to_crs(4326)
+    return read_boundaries(path, level).to_crs(4326)
 
 
 def _read_chirps() -> tuple[np.ndarray, np.ndarray, np.ndarray]:

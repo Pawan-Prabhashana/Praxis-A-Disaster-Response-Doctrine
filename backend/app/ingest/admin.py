@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from app.core.logging import get_logger
 from app.db.sync_session import sync_session
+from app.etl.boundaries import read_boundaries
 from app.etl.geo import force_multipolygon_column, to_wgs84
 from app.etl.hdx import get_dataset
 from app.etl.http import download_file
@@ -33,13 +34,13 @@ def _clean_str(series: pd.Series) -> pd.Series:
 
 def _load_level(zip_path: str, level: int, source_id: int) -> gpd.GeoDataFrame:
     """Build a normalised admin GeoDataFrame for one COD-AB level."""
-    raw = gpd.read_file(f"/vsizip/{zip_path}/lka_admin{level}.shp")
-    pcode = raw[f"adm{level}_pcode"].map(normalize_pcode)
+    raw = read_boundaries(zip_path, level)
+    pcode = raw[f"adm{level}_pcode"]
     name_en = _clean_str(raw[f"adm{level}_name"])
     # A few divisions have no name; fall back to the P-code so the
     # NOT NULL name is preserved and the row is still identifiable.
     name_en = name_en.fillna(pcode)
-    parent = raw[f"adm{level - 1}_pcode"].map(normalize_pcode) if level > 0 else None
+    parent = raw[f"adm{level - 1}_pcode"] if level > 0 else None
 
     frame = gpd.GeoDataFrame(
         {
@@ -47,6 +48,8 @@ def _load_level(zip_path: str, level: int, source_id: int) -> gpd.GeoDataFrame:
             "pcode": pcode,
             "parent_pcode": parent,
             "name_en": name_en,
+            "name_si": _clean_str(raw[f"adm{level}_name1"]),
+            "name_ta": _clean_str(raw[f"adm{level}_name2"]),
             "source_id": source_id,
             "geometry": raw.geometry,
         },
@@ -60,7 +63,7 @@ def _load_level(zip_path: str, level: int, source_id: int) -> gpd.GeoDataFrame:
 
 
 def _apply_population(csv_path: str, level: int) -> int:
-    """Update population + Sinhala/Tamil names from a COD-PS CSV. Returns rows touched."""
+    """Update population (and any missing Sinhala or Tamil name) from a COD-PS CSV."""
     df = pd.read_csv(csv_path, encoding="utf-8-sig")
     pcode_col = f"ADM{level}_PCODE"
     si_col, ta_col = f"ADM{level}_NAME_SI", f"ADM{level}_NAME_TA"
@@ -80,8 +83,8 @@ def _apply_population(csv_path: str, level: int) -> int:
                 """
                 UPDATE admin_region
                 SET population = :pop,
-                    name_si = COALESCE(:si, name_si),
-                    name_ta = COALESCE(:ta, name_ta)
+                    name_si = COALESCE(name_si, :si),
+                    name_ta = COALESCE(name_ta, :ta)
                 WHERE pcode = :pcode
                 """
             ),
@@ -119,7 +122,7 @@ def run_admin(*, force: bool = False) -> dict[str, int]:
         counts[f"admin_level_{level}"] = len(frame)
     prune_missing("admin_region", key="pcode", source_id=source_id, keep=pcodes)
 
-    # Record COD-PS provenance, then apply population + SI/TA names for the
+    # Record COD-PS provenance, then apply population for the
     # levels COD-PS publishes (0-2). Population is an attribute update on the
     # COD-AB rows; COD-PS is tracked as its own source for the ledger.
     with sync_session() as session:
