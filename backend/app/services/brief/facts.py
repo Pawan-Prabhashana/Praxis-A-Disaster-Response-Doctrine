@@ -265,7 +265,7 @@ def build_brief_facts(
 
 
 def _synthetic_influences(metrics: list[MetricFact]) -> list[str]:
-    """Name the metrics whose value rests on synthetic sample data."""
+    """Name the metrics whose value rests on inferred data."""
     out: list[str] = []
     for m in metrics:
         if m.provenance is Provenance.SYNTHETIC:

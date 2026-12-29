@@ -23,6 +23,16 @@ def _n(value: float | int) -> str:
     return f"{round(value):,}"
 
 
+def _count(value: float | int, noun: str) -> str:
+    """A number with its noun, in the singular or plural."""
+    return f"{_n(value)} {noun}{'' if round(value) == 1 else 's'}"
+
+
+def _allocation(facts: BriefFacts) -> str:
+    even = facts.strategy.allocation == "even"
+    return "shared equally between districts" if even else "shared in proportion to need"
+
+
 def _score(value: float) -> str:
     """A score formatted to one decimal (matches how facts store scores)."""
     return f"{value:.1f}"
@@ -54,12 +64,12 @@ def _strategy(facts: BriefFacts) -> list[str]:
     sc = facts.scorecard
     paras = [
         f"This brief recommends the “{st.name}” strategy. It prioritises "
-        f"{st.priority_region_count} district(s) ({_join_regions(facts)}), covering "
-        f"{_n(sc.covered_at_risk)} of the {_n(sc.total_at_risk)} at-risk population.",
-        f"It activates {_n(st.activated_shelter_count)} shelter(s) providing an estimated "
-        f"{_n(st.activated_capacity)} spaces, supported by {_n(st.response_teams)} response "
-        f"team(s) and {_n(st.boats)} boat(s) under a "
-        f"{st.allocation.replace('_', ' ')} allocation.",
+        f"{_count(st.priority_region_count, 'district')} ({_join_regions(facts)}), covering "
+        f"{_n(sc.covered_at_risk)} of the {_n(sc.total_at_risk)} people at risk.",
+        f"It opens {_count(st.activated_shelter_count, 'shelter')} with an estimated "
+        f"{_n(st.activated_capacity)} spaces, supported by "
+        f"{_count(st.response_teams, 'response team')} and {_count(st.boats, 'boat')}, "
+        f"{_allocation(facts)}.",
     ]
     if st.description:
         paras.append(st.description)
@@ -110,9 +120,9 @@ def _tasking(facts: BriefFacts) -> list[str]:
         ]
         paras.append("Priority districts for tasking: " + "; ".join(lines) + ".")
     paras.append(
-        f"Stand up {_n(st.activated_shelter_count)} shelter(s) (~{_n(st.activated_capacity)} "
-        f"spaces) and deploy {_n(st.response_teams)} team(s) and {_n(st.boats)} boat(s), "
-        f"allocated {st.allocation.replace('_', ' ')}."
+        f"Open {_count(st.activated_shelter_count, 'shelter')} (about "
+        f"{_n(st.activated_capacity)} spaces) and deploy {_count(st.response_teams, 'team')} and "
+        f"{_count(st.boats, 'boat')}, {_allocation(facts)}."
     )
     evacuated = [r.name for r in st.priority_regions if r.is_evacuated]
     evac = (
@@ -138,8 +148,9 @@ def _risks(facts: BriefFacts) -> list[str]:
         top = gaps[:5]
         bits = ", ".join(f"{g.name} ({_n(g.at_risk_population)})" for g in top)
         paras.append(
-            f"{facts.scorecard.coverage_gap_count} at-risk district(s) fall outside the priority "
-            f"set, leaving {_n(facts.scorecard.uncovered_at_risk)} people uncovered. "
+            f"{_count(facts.scorecard.coverage_gap_count, 'other district')} with people at risk "
+            f"{'is' if facts.scorecard.coverage_gap_count == 1 else 'are'} not prioritised, "
+            f"leaving {_n(facts.scorecard.uncovered_at_risk)} people uncovered. "
             f"Largest gaps: {bits}."
         )
     else:
@@ -152,15 +163,15 @@ def _risks(facts: BriefFacts) -> list[str]:
 def _provenance(facts: BriefFacts) -> list[str]:
     paras = ["Assumptions: " + " ".join(facts.assumptions)]
     if facts.synthetic_influences:
-        paras.append("Synthetic influences: " + " ".join(facts.synthetic_influences))
+        paras.append("Inferred data: " + " ".join(facts.synthetic_influences))
     if facts.robustness is not None:
         paras.append(
             f"Robustness figures are reproducible from seed {facts.robustness.seed} over "
             f"{_n(facts.robustness.n_iterations)} iterations. {facts.robustness.epistemic_note}"
         )
     paras.append(
-        "All figures in this brief are computed by Praxis from real ingested data and "
-        "validated against source; narrative structure only is AI-assisted."
+        "Praxis is a research project. This brief is a planning aid, not an official order or "
+        "warning. Check it against current reports before acting on it."
     )
     return paras
 

@@ -28,7 +28,7 @@ describe("BriefDocument", () => {
 
   it("shows the no-AI indicator for a template-generated brief", () => {
     render(<BriefDocument brief={TEMPLATE_BRIEF} />);
-    expect(screen.getByText(/without AI narration/i)).toBeInTheDocument();
+    expect(screen.getByText(/written from a template/i)).toBeInTheDocument();
     // No "verified template" badges when the whole brief is template-generated.
     expect(screen.queryByText(/verified template/i)).not.toBeInTheDocument();
   });
@@ -56,7 +56,7 @@ describe("BriefDocument", () => {
       guard: { ok: false, sections: [], repaired_sections: ["performance"] },
     };
     render(<BriefDocument brief={llmBrief} />);
-    expect(screen.getByText(/narrative is AI-structured/i)).toBeInTheDocument();
+    expect(screen.getByText(/language model worded the text/i)).toBeInTheDocument();
     // Exactly the repaired (from_template) section is badged.
     expect(screen.getAllByText(/verified template/i)).toHaveLength(1);
   });

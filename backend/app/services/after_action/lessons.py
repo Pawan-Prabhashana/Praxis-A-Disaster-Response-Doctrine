@@ -45,6 +45,10 @@ SYSTEM_PROMPT = (
 )
 
 
+def _districts(n: int) -> str:
+    return f"{n} {'district' if n == 1 else 'districts'}"
+
+
 def _n(value: int) -> str:
     return f"{value:,}"
 
@@ -112,7 +116,7 @@ def build_template_lessons(result: AfterActionResult) -> list[Lesson]:
                 f'"{result.playbook_name}" prioritised districts accounting for '
                 f"{si.impact_captured_pct}% of the recorded composite impact, including "
                 f"{si.top_impact_prioritised} of the {si.top_k} hardest-hit districts, and "
-                f"missed {si.missed_high_impact} district(s) with recorded impact."
+                f"left out {_districts(si.missed_high_impact)} with recorded impact."
             ),
         )
     )

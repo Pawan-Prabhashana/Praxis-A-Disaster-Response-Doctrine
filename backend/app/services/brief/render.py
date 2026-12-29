@@ -53,10 +53,11 @@ _TEMPLATE = _env.from_string(
   .banner { background: #eef4ff; border: 1px solid #c7d9ff; color: #24406e;
             padding: 8px 10px; font-size: 9pt; margin-bottom: 14px; }
   p { margin: 0 0 8px; }
-  table { width: 100%; border-collapse: collapse; margin: 6px 0 4px; }
+  table { page-break-inside: avoid; width: 100%; border-collapse: collapse; margin: 6px 0 4px; }
   th, td { text-align: left; padding: 5px 7px; font-size: 10pt;
            border-bottom: 1px solid #e3e8ee; }
   th { color: #5b6570; font-weight: bold; }
+  tr { page-break-inside: avoid; }
   .num { text-align: right; }
   .tag { font-size: 8pt; font-weight: bold; padding: 1px 6px; color: #ffffff; }
   .fromtpl { color: #8a939c; font-size: 8pt; }
@@ -74,10 +75,9 @@ _TEMPLATE = _env.from_string(
   </div>
 
   <div class="banner">
-    Figures are computed by Praxis from real ingested data and validated against source;
-    narrative structure is {{ narrative_note }}.
-    {% if facts.uses_synthetic_data %}This brief includes metrics influenced by synthetic
-    sample data (flagged below).{% endif %}
+    Planning aid from a research project, not an official order or warning.
+    Every figure is computed by Praxis; the text is {{ narrative_note }}.
+    Each measure below is marked as real, modelled, inferred or an assumption.
   </div>
 
   {% for section in content.sections %}
@@ -114,14 +114,10 @@ _TEMPLATE = _env.from_string(
   {% endfor %}
 
   <div class="foot">
-    <div class="kv">Provenance: {{ facts.assumptions | join(" ") }}</div>
-    {% if facts.synthetic_influences %}
-    <div class="kv">Synthetic influences: {{ facts.synthetic_influences | join(" ") }}</div>
-    {% endif %}
     <div class="kv">Generated {{ generated_at }}
       {%- if model %} &middot; model {{ model }}{% endif %}
       &middot; narrative: {{ generator }}
-      {%- if guard_repaired %} &middot; {{ guard_repaired }} section(s) verified from template
+      {%- if guard_repaired %} &middot; {{ guard_repaired }} sections replaced by the template
       {%- endif %}.</div>
   </div>
 </body>
@@ -137,7 +133,9 @@ def _context(facts: BriefFacts, content: BriefContent, meta: dict[str, Any]) -> 
         or datetime.now(tz=UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "generator": content.generator,
         "narrative_note": (
-            "AI-assisted" if content.generator == "llm" else "generated without AI narration"
+            "worded by a language model and checked against those figures"
+            if content.generator == "llm"
+            else "written from a template"
         ),
         "model": meta.get("model"),
         "guard_repaired": meta.get("guard_repaired", 0),

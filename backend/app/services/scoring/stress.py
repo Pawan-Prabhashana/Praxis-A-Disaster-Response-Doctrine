@@ -89,7 +89,7 @@ def _summarize(values: np.ndarray, *, with_histogram: bool = False) -> Distribut
 
 _EPISTEMIC_NOTE = (
     "Modeled (epistemic) uncertainty: Monte Carlo over documented parameter "
-    "distributions, not measured forecast spread. See docs/UNCERTAINTY.md."
+    "distributions, not measured forecast spread."
 )
 
 

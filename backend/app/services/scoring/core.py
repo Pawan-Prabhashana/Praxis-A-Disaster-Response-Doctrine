@@ -139,7 +139,7 @@ def score(inputs: ScoringInputs) -> ScoreResult:
             "districts_short_of_beds": sum(d.capacity_usable < d.shelter_need for d in demand),
         },
         notes=(
-            [f"{assumed} shelter(s) use an assumed capacity (none recorded in OpenStreetMap)."]
+            [f"OpenStreetMap records no capacity for {assumed:,} of these, so it is assumed."]
             if assumed
             else []
         ),

@@ -90,7 +90,7 @@ async def test_generate_persist_fetch_export(client: AsyncClient) -> None:
         )
         assert html.status_code == 200
         assert "<html" in html.text.lower()
-        assert "validated against source" in html.text
+        assert "not an official order or warning" in html.text
 
         # PDF export is a real PDF.
         pdf = await client.get(

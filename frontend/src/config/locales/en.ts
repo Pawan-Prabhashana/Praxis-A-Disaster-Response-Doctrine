@@ -335,9 +335,9 @@ const en = {
     exportPdf: "Download PDF",
     preparedAt: "Prepared {{date}}",
     validatedNote:
-      "Figures are computed by Praxis from real data and validated against source; narrative is AI-structured.",
+      "Planning aid, not an official order. Every figure is computed by Praxis; a language model worded the text, checked against those figures.",
     templateNote:
-      "Figures are computed by Praxis from real data; this brief was generated without AI narration.",
+      "Planning aid, not an official order. Every figure is computed by Praxis, and the text was written from a template.",
     syntheticWarn: "Some measures in this brief rest on inferred road closures, as marked.",
     verifiedTemplate: "verified template",
     metric: "Metric",
