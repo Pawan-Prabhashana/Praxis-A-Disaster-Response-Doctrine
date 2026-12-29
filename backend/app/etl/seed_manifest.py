@@ -1,27 +1,24 @@
-"""Scenario registry — the real historical events Praxis ships with.
+"""Scenario registry: the real events Praxis ships with.
 
-Committed (small, code-shaped) so the demo is reproducible; the geodata itself is
-downloaded on demand into the git-ignored cache. Each scenario is one
-``ScenarioManifest`` entry in ``SCENARIOS``; pipelines take a slug and read their
-per-scenario config from here, so ingestion is genuinely multi-scenario and NO
-event constants live inline in the pipeline modules.
+Each scenario is one ``ScenarioManifest`` in ``SCENARIOS``. Pipelines take a slug
+and read their configuration from here, so no event constants live in pipeline
+modules. Geodata is downloaded on demand into the git-ignored cache.
 
-Scenarios shipped:
-  * 2017 South-West Monsoon floods — Kalu Ganga basin (Ratnapura + Kalutara).
-  * 2016 May floods — Kelani Ganga basin (Colombo + Gampaha + Kegalle).
+  * 2017 South-West Monsoon floods and landslides (Kalu Ganga basin)
+  * 2016 May floods (Kelani Ganga basin; needs an operator-supplied extent)
+  * 2024 June South-West Monsoon floods
+  * 2025 Cyclone Ditwah (island-wide)
 
-Adding a third scenario = one more entry here + its real sources (see
-docs/SCENARIOS.md). The Ditwah / live-event seam is documented there too.
+Adding another is one more entry here plus its real sources (docs/SCENARIOS.md).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 
-# The DesInventar Sri Lanka export's records effectively end in 2019 (nothing
-# usable after). A scenario whose event is later has NO recorded outcomes, so the
-# Learn stage must show an honest no-outcomes state rather than empty tables.
+# The DesInventar Sri Lanka export effectively ends in 2019. A later event needs a
+# situation report for its outcomes; without one, Learn says so.
 DESINVENTAR_COVERAGE_END_YEAR = 2019
 
 
@@ -38,7 +35,7 @@ class RiverPointDef:
 
 @dataclass(frozen=True)
 class WeatherPointDef:
-    """A location to sample rainfall/temperature for."""
+    """A location for the live current-conditions panel."""
 
     key: str
     name: str
@@ -66,8 +63,21 @@ class FloodExtentSource:
     hdx_dataset: str | None = None
     hdx_name_contains: str | None = None
     hdx_shp_member: str | None = None  # shapefile path within the zip
+    landslide_shp_member: str | None = None  # mapped landslide scars, same zip
     drop_filename: str | None = None  # under backend/data/manual/
     drop_shp_member: str | None = None  # if the drop file is a zipped shapefile
+
+
+@dataclass(frozen=True)
+class OutcomeReport:
+    """An official situation report transcribed to ``app/etl/reference/<filename>``."""
+
+    filename: str
+    source_key: str
+    source_name: str
+    source_url: str
+    license: str
+    notes: str
 
 
 @dataclass(frozen=True)
@@ -80,11 +90,11 @@ class ScenarioManifest:
     status: str
     event_date: date
     description: str
-    # COD-AB adm2 P-codes scoping the scenario (GN divisions loaded for these).
+    # COD-AB adm2 P-codes scoping the scenario.
     district_pcodes: tuple[str, ...]
     # District English names, for filtering DesInventar loss records.
     district_names: tuple[str, ...]
-    # Discharge/weather window around the event (rise → peak → recession).
+    # Discharge, rainfall and risk window around the event (rise → peak → recession).
     event_start: date
     event_end: date
     river_points: tuple[RiverPointDef, ...]
@@ -99,21 +109,23 @@ class ScenarioManifest:
     # Per-scenario source keys for point time-series (distinct rivers/points per
     # event) so re-loading one scenario never deletes another's rows.
     discharge_source_key: str
-    weather_source_key: str
     desinventar_source_name: str = "DesInventar Sri Lanka — historical disaster loss database"
-    tags: tuple[str, ...] = field(default_factory=tuple)
+    # Loss window, when it differs from the event window.
+    outcome_start: date | None = None
+    outcome_end: date | None = None
+    outcome_report: OutcomeReport | None = None
 
     @property
     def has_desinventar_outcomes(self) -> bool:
-        """True when DesInventar's record (ends ``DESINVENTAR_COVERAGE_END_YEAR``)
-        covers this event's year, so recorded outcomes exist for the Learn stage.
-        When False, the scenario skips the historical-incident load and Learn
-        shows an explicit no-outcomes state."""
+        """True when the DesInventar record covers this event's year."""
         return self.event_date.year <= DESINVENTAR_COVERAGE_END_YEAR
 
 
 # ---------------------------------------------------------------------------
-# 2017 — South-West Monsoon floods, Kalu Ganga basin (UNCHANGED from Phase 1-9).
+# 2017 — South-West Monsoon floods and landslides, Kalu Ganga basin.
+# Districts: every district with a recorded death in the DesInventar event window
+# (Kalutara, Ratnapura, Matara, Galle, Hambantota, Gampaha, Kegalle) plus Colombo,
+# which had flooding and 26,000 people affected but no deaths.
 # ---------------------------------------------------------------------------
 _KALU_2017 = ScenarioManifest(
     slug="2017-sw-monsoon-kalu-ganga",
@@ -130,8 +142,17 @@ _KALU_2017 = ScenarioManifest(
         "extent, river-discharge record, rainfall, and historical loss data for the "
         "affected basin."
     ),
-    district_pcodes=("LK91", "LK13", "LK31", "LK32", "LK11"),
-    district_names=("Ratnapura", "Kalutara", "Galle", "Matara", "Colombo"),
+    district_pcodes=("LK91", "LK13", "LK31", "LK32", "LK11", "LK12", "LK33", "LK92"),
+    district_names=(
+        "Ratnapura",
+        "Kalutara",
+        "Galle",
+        "Matara",
+        "Colombo",
+        "Gampaha",
+        "Hambantota",
+        "Kegalle",
+    ),  # fmt: skip
     event_start=date(2017, 5, 14),
     event_end=date(2017, 6, 3),
     river_points=(
@@ -163,7 +184,6 @@ _KALU_2017 = ScenarioManifest(
     seed_source_url="https://data.humdata.org/dataset/priority-index-sri-lanka-floods-may-2017",
     desinventar_source_key="desinventar-lka",
     discharge_source_key="openmeteo-glofas",
-    weather_source_key="openmeteo-weather",
 )
 
 
@@ -223,7 +243,6 @@ _KELANI_2016 = ScenarioManifest(
     seed_source_url="https://sentinel-asia.org/EO/2016/article20160515LK.html",
     desinventar_source_key="desinventar-lka-2016",
     discharge_source_key="openmeteo-glofas-2016",
-    weather_source_key="openmeteo-weather-2016",
 )
 
 
@@ -232,7 +251,7 @@ _KELANI_2016 = ScenarioManifest(
 # Second COMPLETE real scenario (a fetchable UNOSAT Sentinel-1 vector extent).
 # Districts derived SPATIALLY (flood extent ∩ COD-AB adm2, ≥ 1 km² flooded);
 # see docs/SCENARIOS.md. Event is post-2019, so DesInventar has NO outcomes →
-# Learn shows the honest no-outcomes state (has_desinventar_outcomes = False).
+# Learn shows the no-outcomes state (has_desinventar_outcomes = False).
 # ---------------------------------------------------------------------------
 _SWM_2024 = ScenarioManifest(
     slug="2024-jun-sw-monsoon-floods",
@@ -246,8 +265,8 @@ _SWM_2024 = ScenarioManifest(
         "basins across the Western and Southern provinces. This scenario uses the "
         "real UNOSAT satellite flood extent (Sentinel-1, 04 Jun 2024), the admin "
         "geography, river-discharge record and rainfall for the affected basins. "
-        "It post-dates the DesInventar record, so no historical loss outcomes are "
-        "available for the Learn stage yet."
+        "It post-dates the DesInventar record, so no recorded losses per district are "
+        "available for the Learn stage."
     ),
     # Derived spatially (extent ∩ adm2, ≥1 km² flooded), ordered by flooded area:
     # Matara 31.9, Kalutara 26.4, Gampaha 26.1, Galle 11.0, Hambantota 10.2,
@@ -295,7 +314,138 @@ _SWM_2024 = ScenarioManifest(
     seed_source_url="https://data.humdata.org/dataset/unosat-live-web-map-floods-in-sri-lanka",
     desinventar_source_key="desinventar-lka-2024",
     discharge_source_key="openmeteo-glofas-2024",
-    weather_source_key="openmeteo-weather-2024",
+)
+
+
+# ---------------------------------------------------------------------------
+# 2025 — Cyclone Ditwah. Landfall 28 November; floods in the lowlands and, far
+# deadlier, landslides across the central highlands. All 25 districts reported
+# losses, so the scenario covers the whole island.
+# ---------------------------------------------------------------------------
+_DITWAH_2025 = ScenarioManifest(
+    slug="2025-nov-cyclone-ditwah",
+    name="Cyclone Ditwah, November 2025",
+    hazard_type="cyclone",
+    status="historical",
+    event_date=date(2025, 11, 28),
+    description=(
+        "Cyclone Ditwah made landfall on 28 November 2025 and became Sri Lanka's "
+        "deadliest disaster since the 2004 tsunami. Rivers flooded across the north, "
+        "east and west, but most deaths came from landslides in Kandy, Nuwara Eliya and "
+        "Badulla. The scenario uses UNOSAT's satellite water extent, the Disaster "
+        "Management Centre's district loss table and IDMC displacement figures."
+    ),
+    district_pcodes=(
+        "LK11",
+        "LK12",
+        "LK13",
+        "LK21",
+        "LK22",
+        "LK23",
+        "LK31",
+        "LK32",
+        "LK33",
+        "LK41",
+        "LK42",
+        "LK43",
+        "LK44",
+        "LK45",
+        "LK51",
+        "LK52",
+        "LK53",
+        "LK61",
+        "LK62",
+        "LK71",
+        "LK72",
+        "LK81",
+        "LK82",
+        "LK91",
+        "LK92",
+    ),  # fmt: skip
+    district_names=(
+        "Colombo",
+        "Gampaha",
+        "Kalutara",
+        "Kandy",
+        "Matale",
+        "Nuwara Eliya",
+        "Galle",
+        "Matara",
+        "Hambantota",
+        "Jaffna",
+        "Mannar",
+        "Vavuniya",
+        "Mullaitivu",
+        "Kilinochchi",
+        "Batticaloa",
+        "Ampara",
+        "Trincomalee",
+        "Kurunegala",
+        "Puttalam",
+        "Anuradhapura",
+        "Polonnaruwa",
+        "Badulla",
+        "Monaragala",
+        "Ratnapura",
+        "Kegalle",
+    ),  # fmt: skip
+    event_start=date(2025, 11, 22),
+    event_end=date(2025, 12, 7),
+    river_points=(
+        RiverPointDef("kelani-hanwella-2025", "Hanwella", "Kelani Ganga", 6.902, 80.083),
+        RiverPointDef("mahaweli-peradeniya-2025", "Peradeniya", "Mahaweli Ganga", 7.262, 80.595),
+        RiverPointDef("mahaweli-manampitiya-2025", "Manampitiya", "Mahaweli Ganga", 7.913, 81.087),
+        RiverPointDef("deduru-chilaw-2025", "Chilaw", "Deduru Oya", 7.603, 79.806),
+        RiverPointDef("malwathu-thanthirimale-2025", "Thanthirimale", "Malwathu Oya", 8.58, 80.27),
+    ),
+    weather_points=(
+        WeatherPointDef("wx-kandy-2025", "Kandy", 7.291, 80.636),
+        WeatherPointDef("wx-nuwara-eliya-2025", "Nuwara Eliya", 6.950, 80.789),
+        WeatherPointDef("wx-badulla-2025", "Badulla", 6.989, 81.056),
+        WeatherPointDef("wx-colombo-2025", "Colombo", 6.927, 79.861),
+        WeatherPointDef("wx-puttalam-2025", "Puttalam", 8.036, 79.828),
+        WeatherPointDef("wx-trincomalee-2025", "Trincomalee", 8.571, 81.233),
+    ),
+    flood_extent=FloodExtentSource(
+        source_key="unosat-2025-fl20251128-flood-extent",
+        source_name="UNOSAT FL20251128LKA: multi-sensor flood extent, 26 Nov to 2 Dec 2025",
+        source_url=(
+            "https://data.humdata.org/dataset/"
+            "unosat-live-web-map-cyclone-ditwah-and-floods-in-sri-lanka-november-2025"
+        ),
+        license="CC BY-SA (UNOSAT / UNITAR)",
+        layer_name="Cyclone Ditwah flood extent (26 Nov to 2 Dec 2025)",
+        layer_description=(
+            "UNOSAT cumulative satellite-detected flood water, multi-sensor, 26 November to "
+            "2 December 2025 (EventCode FL20251128LKA); excludes permanent water."
+        ),
+        hdx_dataset="unosat-live-web-map-cyclone-ditwah-and-floods-in-sri-lanka-november-2025",
+        hdx_name_contains="FL20251128LKA_SHP",
+        hdx_shp_member=(
+            "FL20251128LKA_SHP/Multisensors_20251126_20251202_FloodExtent_SriLanka.shp"
+        ),
+        landslide_shp_member="FL20251128LKA_SHP/S2_20251130_20251202_LandslideExtent.shp",
+    ),
+    seed_source_key="praxis-seed-manifest-2025",
+    seed_source_name="Praxis seed scenario (Cyclone Ditwah 2025)",
+    seed_source_url="https://reliefweb.int/disaster/tc-2025-000218-lka",
+    desinventar_source_key="desinventar-lka-2025",
+    discharge_source_key="openmeteo-glofas-2025",
+    outcome_report=OutcomeReport(
+        filename="ditwah_2025_dmc_sitrep.csv",
+        source_key="dmc-sitrep-2025-12-10",
+        source_name="DMC situation report, 10 December 2025 06:00 (Cyclone Ditwah)",
+        source_url=(
+            "https://www.dmc.gov.lk/images/dmcreports/"
+            "Situation_Report_at_0600hrs_on_2025__1765327545.pdf"
+        ),
+        license="Government of Sri Lanka, Disaster Management Centre (public report)",
+        notes=(
+            "Deaths, missing, affected and housing damage per district as published; the "
+            "toll rose slightly afterwards (643 by 16 December). Displaced persons come from "
+            "IDMC Internal Displacement Updates (CC BY-IGO)."
+        ),
+    ),
 )
 
 
@@ -303,6 +453,7 @@ SCENARIOS: dict[str, ScenarioManifest] = {
     _KALU_2017.slug: _KALU_2017,
     _KELANI_2016.slug: _KELANI_2016,
     _SWM_2024.slug: _SWM_2024,
+    _DITWAH_2025.slug: _DITWAH_2025,
 }
 
 # The scenario used when a slug is not specified (keeps single-arg callers and
