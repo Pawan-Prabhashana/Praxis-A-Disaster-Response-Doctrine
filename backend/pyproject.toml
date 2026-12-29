@@ -23,6 +23,9 @@ dependencies = [
     "tenacity>=9.0,<10",  # bounded retry around the single LLM call
     "jinja2>=3.1,<4",  # server-side HTML brief template (print-ready)
     "xhtml2pdf>=0.2.16,<0.3",  # HTML->PDF (reportlab-based); no Cairo/Pango needed
+    # Risk model inference and the playbook optimiser.
+    "numpy>=2.1,<3",
+    "lightgbm>=4.5,<5",
 ]
 
 [project.optional-dependencies]
@@ -37,9 +40,12 @@ etl = [
     "typer>=0.15,<0.16",
     "tenacity>=9.0,<10",
     "psycopg[binary]>=3.2,<4",
-    # Raster zonal statistics for district static features (Copernicus DEM GLO-90,
-    # NASA landslide susceptibility). numpy is a transitive dep of geopandas.
+    # Population, terrain and landslide-susceptibility grids.
     "rasterio>=1.3,<2",
+]
+# Training only; the API loads the committed artefacts and never needs this.
+ml = [
+    "scikit-learn>=1.5,<2",
 ]
 dev = [
     "pytest>=8.3,<9",

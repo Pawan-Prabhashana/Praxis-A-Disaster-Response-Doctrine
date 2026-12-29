@@ -1,0 +1,538 @@
+{
+ "version": "2026.12",
+ "trained_on": [
+  1990,
+  2019
+ ],
+ "horizon_days": 2,
+ "normals": {
+  "p99_1d": [
+   55.84400177001953,
+   46.34400177001953,
+   62.24399948120117,
+   47.0880012512207,
+   46.04399871826172,
+   46.6879997253418,
+   63.43199920654297,
+   58.02000045776367,
+   36.987998962402344,
+   51.67599868774414,
+   37.6879997253418,
+   44.84400177001953,
+   49.9640007019043,
+   48.487998962402344,
+   54.29999923706055,
+   51.57600021362305,
+   50.34400177001953,
+   34.900001525878906,
+   31.100000381469727,
+   36.6879997253418,
+   48.34400177001953,
+   45.84400177001953,
+   43.0880012512207,
+   50.944000244140625,
+   50.70000076293945
+  ],
+  "p99_3d": [
+   121.564,
+   102.688,
+   136.784,
+   106.444,
+   105.988,
+   101.32,
+   138.544,
+   118.344,
+   80.944,
+   122.864,
+   89.764,
+   109.388,
+   121.088,
+   115.1,
+   125.264,
+   119.02,
+   121.42,
+   80.776,
+   70.876,
+   91.4,
+   112.92,
+   101.1,
+   97.52,
+   112.32,
+   111.188
+  ],
+  "p99_7d": [
+   227.544,
+   195.896,
+   258.4,
+   191.976,
+   198.988,
+   182.688,
+   257.188,
+   212.088,
+   148.3,
+   235.588,
+   173.688,
+   203.164,
+   223.4,
+   223.064,
+   237.432,
+   222.9,
+   218.1,
+   160.332,
+   139.088,
+   166.688,
+   210.876,
+   194.532,
+   181.7,
+   200.3,
+   211.488
+  ],
+  "annual": [
+   2808.08984375,
+   2352.924560546875,
+   3093.2021484375,
+   2239.5810546875,
+   1882.1710205078125,
+   2373.553466796875,
+   2832.517333984375,
+   2368.7509765625,
+   1384.3004150390625,
+   1095.242431640625,
+   1194.902099609375,
+   1371.619384765625,
+   1292.3023681640625,
+   1103.9580078125,
+   1445.6273193359375,
+   1550.41064453125,
+   1403.4659423828125,
+   1632.5711669921875,
+   1279.5633544921875,
+   1354.4794921875,
+   1622.6600341796875,
+   1963.8104248046875,
+   1608.410400390625,
+   2591.29833984375,
+   2638.223876953125
+  ]
+ },
+ "flood": {
+  "platt": {
+   "slope": 1.0486018762445677,
+   "intercept": 0.2315954819062598
+  },
+  "tier_thresholds": [
+   0.05098,
+   0.16276,
+   0.29284
+  ]
+ },
+ "landslide": {
+  "platt": {
+   "slope": 1.1898076487998006,
+   "intercept": -0.008372311435060889
+  },
+  "tier_thresholds": [
+   0.01742,
+   0.05283,
+   0.13335
+  ],
+  "linear": {
+   "center": [
+    0.1152413209785245,
+    0.15297586972897212,
+    0.19104191861442166,
+    0.08892126843614324,
+    1.863195298120939,
+    2.7750964768203974,
+    2.066053513567672,
+    3.4982594843459007,
+    0.6357439661647118,
+    0.9237029793859101,
+    3.826611197118685e-06,
+    -4.5679769415354306e-05,
+    0.2863600000000716,
+    5.2580000000008695,
+    38.407999999998154,
+    511.61200000077895,
+    17.245125490136765,
+    16.548535547303647
+   ],
+   "scale": [
+    0.22279316605458646,
+    0.23140384891392948,
+    0.23727292550924575,
+    0.08301341714813674,
+    1.5090909205884837,
+    1.562537013448546,
+    1.3971532032111778,
+    1.15886125213753,
+    0.9612670598063486,
+    1.202497485218288,
+    0.7071229809066418,
+    0.7070905796093248,
+    0.3163517978451468,
+    4.6491022789357155,
+    29.668069300182854,
+    717.3840485095856,
+    23.920024918247186,
+    20.183113887001277
+   ],
+   "coef": [
+    0.0919947288042214,
+    0.004997796117960236,
+    0.05322070773961929,
+    0.2015310063282201,
+    0.044648452999661394,
+    0.05538275512210435,
+    0.008698138600178247,
+    0.23543478065161189,
+    0.21630059663488696,
+    0.2536898735594908,
+    0.020225780892172297,
+    0.07720402736479254,
+    0.22714115368784885,
+    0.3013127265848634,
+    0.32128688492877505,
+    0.03997751572049743,
+    0.11261272963737315,
+    0.032586853630644196
+   ],
+   "intercept": -6.5373210677813045
+  }
+ },
+ "evaluation": {
+  "protocol": "Rolling origin: each two-year block of 2010-2019 is scored by a model fitted only on earlier years.",
+  "folds": [
+   "2010-2011",
+   "2012-2013",
+   "2014-2015",
+   "2016-2017",
+   "2018-2019"
+  ],
+  "flood": {
+   "chosen": "trees",
+   "positives": 1034,
+   "district_days": 91300,
+   "base_rate": 0.01133,
+   "candidates": {
+    "climatology": {
+     "average_precision": 0.0331,
+     "roc_auc": 0.7322,
+     "per_fold_ap": [
+      0.041,
+      0.009,
+      0.038,
+      0.023,
+      0.089
+     ]
+    },
+    "rain_threshold": {
+     "average_precision": 0.1136,
+     "roc_auc": 0.8634,
+     "per_fold_ap": [
+      0.1,
+      0.116,
+      0.107,
+      0.19,
+      0.159
+     ]
+    },
+    "logistic": {
+     "average_precision": 0.127,
+     "roc_auc": 0.8814,
+     "per_fold_ap": [
+      0.119,
+      0.061,
+      0.126,
+      0.2,
+      0.208
+     ]
+    },
+    "trees": {
+     "average_precision": 0.1483,
+     "roc_auc": 0.8879,
+     "per_fold_ap": [
+      0.115,
+      0.06,
+      0.165,
+      0.273,
+      0.249
+     ]
+    }
+   },
+   "lift_over_chance": 13.1,
+   "gain_over_rain_threshold": {
+    "gain": 0.0347,
+    "ci_low": 0.0026,
+    "ci_high": 0.0713
+   },
+   "brier_skill": 0.0868,
+   "reliability": [
+    {
+     "forecast": 0.0018,
+     "observed": 0.0017,
+     "count": 49270
+    },
+    {
+     "forecast": 0.0071,
+     "observed": 0.0065,
+     "count": 9554
+    },
+    {
+     "forecast": 0.0141,
+     "observed": 0.0122,
+     "count": 6739
+    },
+    {
+     "forecast": 0.0306,
+     "observed": 0.0308,
+     "count": 4735
+    },
+    {
+     "forecast": 0.07,
+     "observed": 0.0975,
+     "count": 1733
+    },
+    {
+     "forecast": 0.1345,
+     "observed": 0.1907,
+     "count": 813
+    },
+    {
+     "forecast": 0.2441,
+     "observed": 0.3131,
+     "count": 198
+    }
+   ],
+   "alert_budget": [
+    {
+     "budget": 0.002,
+     "alerts_per_district_year": 0.7,
+     "hit_rate": 0.311,
+     "impacts_caught": 0.055,
+     "deaths_caught": 0.616,
+     "baseline_hit_rate": 0.224,
+     "baseline_impacts_caught": 0.04,
+     "baseline_deaths_caught": 0.523
+    },
+    {
+     "budget": 0.01,
+     "alerts_per_district_year": 3.7,
+     "hit_rate": 0.227,
+     "impacts_caught": 0.2,
+     "deaths_caught": 0.722,
+     "baseline_hit_rate": 0.194,
+     "baseline_impacts_caught": 0.171,
+     "baseline_deaths_caught": 0.662
+    },
+    {
+     "budget": 0.02,
+     "alerts_per_district_year": 7.3,
+     "hit_rate": 0.19,
+     "impacts_caught": 0.336,
+     "deaths_caught": 0.823,
+     "baseline_hit_rate": 0.174,
+     "baseline_impacts_caught": 0.307,
+     "baseline_deaths_caught": 0.788
+    },
+    {
+     "budget": 0.05,
+     "alerts_per_district_year": 18.3,
+     "hit_rate": 0.127,
+     "impacts_caught": 0.56,
+     "deaths_caught": 0.901,
+     "baseline_hit_rate": 0.11,
+     "baseline_impacts_caught": 0.484,
+     "baseline_deaths_caught": 0.896
+    },
+    {
+     "budget": 0.1,
+     "alerts_per_district_year": 36.5,
+     "hit_rate": 0.079,
+     "impacts_caught": 0.693,
+     "deaths_caught": 0.916,
+     "baseline_hit_rate": 0.072,
+     "baseline_impacts_caught": 0.637,
+     "baseline_deaths_caught": 0.936
+    }
+   ]
+  },
+  "landslide": {
+   "chosen": "logistic",
+   "positives": 343,
+   "district_days": 91300,
+   "base_rate": 0.00376,
+   "candidates": {
+    "climatology": {
+     "average_precision": 0.0257,
+     "roc_auc": 0.8526,
+     "per_fold_ap": [
+      0.056,
+      0.012,
+      0.028,
+      0.012,
+      0.029
+     ]
+    },
+    "rain_threshold": {
+     "average_precision": 0.0242,
+     "roc_auc": 0.835,
+     "per_fold_ap": [
+      0.027,
+      0.012,
+      0.03,
+      0.042,
+      0.032
+     ]
+    },
+    "logistic": {
+     "average_precision": 0.0647,
+     "roc_auc": 0.9249,
+     "per_fold_ap": [
+      0.076,
+      0.034,
+      0.087,
+      0.131,
+      0.185
+     ]
+    },
+    "trees": {
+     "average_precision": 0.0549,
+     "roc_auc": 0.9281,
+     "per_fold_ap": [
+      0.073,
+      0.052,
+      0.044,
+      0.063,
+      0.115
+     ]
+    }
+   },
+   "lift_over_chance": 17.2,
+   "gain_over_rain_threshold": {
+    "gain": 0.0404,
+    "ci_low": 0.0232,
+    "ci_high": 0.0647
+   },
+   "brier_skill": 0.0291,
+   "reliability": [
+    {
+     "forecast": 0.0007,
+     "observed": 0.001,
+     "count": 64589
+    },
+    {
+     "forecast": 0.0071,
+     "observed": 0.0095,
+     "count": 3701
+    },
+    {
+     "forecast": 0.014,
+     "observed": 0.015,
+     "count": 2801
+    },
+    {
+     "forecast": 0.0303,
+     "observed": 0.0516,
+     "count": 1570
+    },
+    {
+     "forecast": 0.0648,
+     "observed": 0.1241,
+     "count": 274
+    },
+    {
+     "forecast": 0.1408,
+     "observed": 0.1299,
+     "count": 77
+    },
+    {
+     "forecast": 0.2558,
+     "observed": 0.0909,
+     "count": 33
+    }
+   ],
+   "alert_budget": [
+    {
+     "budget": 0.002,
+     "alerts_per_district_year": 0.7,
+     "hit_rate": 0.104,
+     "impacts_caught": 0.055,
+     "deaths_caught": 0.619,
+     "baseline_hit_rate": 0.044,
+     "baseline_impacts_caught": 0.023,
+     "baseline_deaths_caught": 0.681
+    },
+    {
+     "budget": 0.01,
+     "alerts_per_district_year": 3.7,
+     "hit_rate": 0.096,
+     "impacts_caught": 0.257,
+     "deaths_caught": 0.664,
+     "baseline_hit_rate": 0.038,
+     "baseline_impacts_caught": 0.102,
+     "baseline_deaths_caught": 0.714
+    },
+    {
+     "budget": 0.02,
+     "alerts_per_district_year": 7.3,
+     "hit_rate": 0.079,
+     "impacts_caught": 0.42,
+     "deaths_caught": 0.747,
+     "baseline_hit_rate": 0.041,
+     "baseline_impacts_caught": 0.219,
+     "baseline_deaths_caught": 0.745
+    },
+    {
+     "budget": 0.05,
+     "alerts_per_district_year": 18.3,
+     "hit_rate": 0.045,
+     "impacts_caught": 0.601,
+     "deaths_caught": 0.905,
+     "baseline_hit_rate": 0.028,
+     "baseline_impacts_caught": 0.37,
+     "baseline_deaths_caught": 0.752
+    },
+    {
+     "budget": 0.1,
+     "alerts_per_district_year": 36.5,
+     "hit_rate": 0.028,
+     "impacts_caught": 0.755,
+     "deaths_caught": 0.995,
+     "baseline_hit_rate": 0.021,
+     "baseline_impacts_caught": 0.557,
+     "baseline_deaths_caught": 0.887
+    }
+   ]
+  },
+  "case_study": {
+   "event": "Cyclone Ditwah, November 2025",
+   "note": "Scored from observed satellite rainfall, not a forecast, by a model whose newest training label is from 2019.",
+   "top_landslide_districts": [
+    {
+     "name": "Nuwara Eliya",
+     "probability": 0.541,
+     "deaths_and_missing": 126
+    },
+    {
+     "name": "Kandy",
+     "probability": 0.513,
+     "deaths_and_missing": 316
+    },
+    {
+     "name": "Kegalle",
+     "probability": 0.295,
+     "deaths_and_missing": 71
+    },
+    {
+     "name": "Badulla",
+     "probability": 0.286,
+     "deaths_and_missing": 101
+    }
+   ],
+   "toll_share_in_top_4": 0.729,
+   "spearman_toll": 0.42,
+   "spearman_houses_destroyed": 0.35
+  }
+ }
+}
