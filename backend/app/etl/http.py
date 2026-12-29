@@ -22,12 +22,14 @@ from app.core.logging import get_logger
 _log = get_logger("praxis.etl.http")
 
 USER_AGENT = (
-    "Praxis-DisasterPlatform/0.2 (+https://github.com/Pawan-Prabhashana/"
-    "Praxis-A-Disaster-Response-Doctrine)"
+    "Praxis/1.0 (+https://github.com/Pawan-Prabhashana/" "Praxis-A-Disaster-Response-Doctrine)"
 )
 
 # backend/data/raw — git-ignored raw download cache.
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
+
+
+_PROGRESS_EVERY_MB = 20
 
 
 class FetchError(RuntimeError):
@@ -87,9 +89,16 @@ def fetch_text(url: str, *, params: dict | None = None, timeout: float = 60.0) -
 def _download_stream(url: str, dest: Path, *, timeout: float) -> None:
     with _client(timeout) as client, client.stream("GET", url) as response:
         response.raise_for_status()
+        total = int(response.headers.get("Content-Length", 0)) >> 20
+        written, reported = 0, 0
         with dest.open("wb") as fh:
             for chunk in response.iter_bytes(chunk_size=1 << 16):
                 fh.write(chunk)
+                written += len(chunk)
+                # Some sources are slow; silence would look like a hang.
+                if written >> 20 >= reported + _PROGRESS_EVERY_MB:
+                    reported = written >> 20
+                    _log.info("etl.downloading", file=dest.stem, mb=reported, of_mb=total or "?")
 
 
 def download_file(url: str, filename: str, *, force: bool = False, timeout: float = 300.0) -> Path:

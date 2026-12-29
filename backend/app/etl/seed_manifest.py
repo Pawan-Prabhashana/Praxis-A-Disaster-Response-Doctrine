@@ -109,7 +109,7 @@ class ScenarioManifest:
     # Per-scenario source keys for point time-series (distinct rivers/points per
     # event) so re-loading one scenario never deletes another's rows.
     discharge_source_key: str
-    desinventar_source_name: str = "DesInventar Sri Lanka — historical disaster loss database"
+    desinventar_source_name: str = "DesInventar Sri Lanka: historical disaster loss database"
     # Loss window, when it differs from the event window.
     outcome_start: date | None = None
     outcome_end: date | None = None
@@ -129,7 +129,7 @@ class ScenarioManifest:
 # ---------------------------------------------------------------------------
 _KALU_2017 = ScenarioManifest(
     slug="2017-sw-monsoon-kalu-ganga",
-    name="2017 South-West Monsoon Floods — Kalu Ganga Basin",
+    name="South-West Monsoon Floods, May 2017",
     hazard_type="flood",
     status="historical",
     event_date=date(2017, 5, 26),
@@ -137,7 +137,7 @@ _KALU_2017 = ScenarioManifest(
         "In late May 2017 the south-west monsoon brought extreme rainfall to "
         "south-western Sri Lanka. The Kalu Ganga burst its banks, causing severe "
         "flooding and landslides across Ratnapura and Kalutara and neighbouring "
-        "districts — among the worst flood disasters in the country's recent "
+        "districts, among the worst flood disasters in the country's recent "
         "history. This scenario assembles the real admin geography, satellite flood "
         "extent, river-discharge record, rainfall, and historical loss data for the "
         "affected basin."
@@ -170,7 +170,7 @@ _KALU_2017 = ScenarioManifest(
     ),
     flood_extent=FloodExtentSource(
         source_key="hdx-nrc-2017-flood-extent",
-        source_name="Sri Lanka Floods May 2017 — flood extent (Netherlands Red Cross)",
+        source_name="Sri Lanka Floods May 2017: flood extent (Netherlands Red Cross)",
         source_url="https://data.humdata.org/dataset/priority-index-sri-lanka-floods-may-2017",
         license=None,  # taken from the HDX dataset at fetch time
         layer_name="2017 SW monsoon flood extent (Kalu Ganga basin)",
@@ -196,7 +196,7 @@ _KALU_2017 = ScenarioManifest(
 # ---------------------------------------------------------------------------
 _KELANI_2016 = ScenarioManifest(
     slug="2016-may-kelani-floods",
-    name="May 2016 Floods — Kelani Ganga Basin",
+    name="Kelani Ganga Floods, May 2016",
     hazard_type="flood",
     status="historical",
     event_date=date(2016, 5, 17),
@@ -226,7 +226,7 @@ _KELANI_2016 = ScenarioManifest(
     ),
     flood_extent=FloodExtentSource(
         source_key="unosat-2016-kelani-flood-extent",
-        source_name="Sri Lanka Floods May 2016 — flood extent (Sentinel Asia / UNOSAT)",
+        source_name="Sri Lanka Floods May 2016: flood extent (Sentinel Asia / UNOSAT)",
         source_url="https://sentinel-asia.org/EO/2016/article20160515LK.html",
         license="See source (Sentinel Asia emergency obs.; UNOSAT/UNITAR CC BY 3.0 IGO typical)",
         layer_name="2016 May flood extent (Kelani Ganga basin)",
@@ -255,7 +255,7 @@ _KELANI_2016 = ScenarioManifest(
 # ---------------------------------------------------------------------------
 _SWM_2024 = ScenarioManifest(
     slug="2024-jun-sw-monsoon-floods",
-    name="June 2024 South-West Monsoon Floods — South-West Sri Lanka",
+    name="South-West Monsoon Floods, June 2024",
     hazard_type="flood",
     status="historical",
     event_date=date(2024, 6, 4),
@@ -295,7 +295,7 @@ _SWM_2024 = ScenarioManifest(
     ),
     flood_extent=FloodExtentSource(
         source_key="unosat-2024-fl20240603-flood-extent",
-        source_name="UNOSAT FL20240603LKA — Sentinel-1 flood extent, 04 Jun 2024 (SW Sri Lanka)",
+        source_name="UNOSAT FL20240603LKA: Sentinel-1 flood extent, 04 Jun 2024 (SW Sri Lanka)",
         source_url="https://data.humdata.org/dataset/unosat-live-web-map-floods-in-sri-lanka",
         license="CC BY 3.0 IGO (UNOSAT / UNITAR)",
         layer_name="2024 June flood extent (Sentinel-1, 04 Jun 2024)",
