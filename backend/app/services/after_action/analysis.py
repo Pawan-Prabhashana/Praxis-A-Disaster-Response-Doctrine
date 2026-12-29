@@ -97,7 +97,7 @@ def _alignment(
     if len(with_data) < 2:
         rho, k, overlap = 0.0, 0, 0
     else:
-        rho = round(_spearman(predicted, [d.impact_score for d in with_data]), 3)
+        rho = round(_spearman(predicted, [d.impact_score for d in with_data]), 2)
         k = min(_TOP_K, len(with_data))
         order = sorted(range(len(with_data)), key=lambda i: -predicted[i])[:k]
         recorded = sorted(with_data, key=lambda d: d.impact_rank)[:k]
@@ -209,7 +209,8 @@ def build_after_action(
     under_prioritised = [d for d in districts if d.under_prioritised]
     worst = max(
         under_prioritised,
-        key=lambda d: (d.rank_delta, d.impact_score),
+        # A small slip on a badly hit district matters more than a big one on a mild one.
+        key=lambda d: d.rank_delta * d.impact_score,
         default=None,
     )
 
