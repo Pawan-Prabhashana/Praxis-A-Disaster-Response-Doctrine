@@ -50,6 +50,16 @@ const config: Config = {
         border: "hsl(var(--border) / <alpha-value>)",
         input: "hsl(var(--input) / <alpha-value>)",
         ring: "hsl(var(--ring) / <alpha-value>)",
+        hazard: {
+          flood: "hsl(var(--hazard-flood) / <alpha-value>)",
+          landslide: "hsl(var(--hazard-landslide) / <alpha-value>)",
+        },
+        tier: {
+          low: "hsl(var(--tier-low) / <alpha-value>)",
+          elevated: "hsl(var(--tier-elevated) / <alpha-value>)",
+          high: "hsl(var(--tier-high) / <alpha-value>)",
+          extreme: "hsl(var(--tier-extreme) / <alpha-value>)",
+        },
         // Operational status signals — distinct from the amber brand accent.
         signal: {
           ok: "hsl(var(--signal-ok) / <alpha-value>)",

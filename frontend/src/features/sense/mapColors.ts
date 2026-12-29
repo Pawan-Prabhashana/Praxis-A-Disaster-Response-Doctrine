@@ -17,6 +17,12 @@ const TOKENS = [
   "signal-warn",
   "signal-crit",
   "signal-info",
+  "hazard-flood",
+  "hazard-landslide",
+  "tier-low",
+  "tier-elevated",
+  "tier-high",
+  "tier-extreme",
 ] as const;
 
 export type MapColorToken = (typeof TOKENS)[number];

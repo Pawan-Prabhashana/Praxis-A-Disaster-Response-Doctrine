@@ -54,6 +54,18 @@
   --signal-info: 200 84% 56%;
   --signal-info-foreground: 200 60% 9%;
 
+  /* Brand mark. */
+  --brand-orange: 32 90% 46%;
+  --brand-navy: 216 66% 74%;
+
+  /* Hazards (identity) and risk tiers (severity). Tiers always carry a text label. */
+  --hazard-flood: 204 73% 55%;
+  --hazard-landslide: 27 70% 51%;
+  --tier-low: 214 19% 28%;
+  --tier-elevated: 45 68% 54%;
+  --tier-high: 22 72% 52%;
+  --tier-extreme: 350 64% 50%;
+
   --radius: 0.625rem;
 }
 
@@ -94,6 +106,18 @@
   --signal-crit-foreground: 0 0% 100%;
   --signal-info: 202 82% 42%;
   --signal-info-foreground: 0 0% 100%;
+
+  /* Brand mark. */
+  --brand-orange: 32 90% 46%;
+  --brand-navy: 217 71% 20%;
+
+  /* Hazards (identity) and risk tiers (severity). Tiers always carry a text label. */
+  --hazard-flood: 203 81% 40%;
+  --hazard-landslide: 17 88% 40%;
+  --tier-low: 213 26% 83%;
+  --tier-elevated: 45 76% 54%;
+  --tier-high: 22 79% 48%;
+  --tier-extreme: 345 77% 37%;
 }
 
 @layer base {
