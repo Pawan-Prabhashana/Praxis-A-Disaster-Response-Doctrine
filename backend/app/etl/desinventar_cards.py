@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 import zipfile
+from calendar import monthrange
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
@@ -92,7 +93,11 @@ def parse_quantity(card: dict[str, str], value_field: str) -> int | None:
 
 
 def card_date(card: dict[str, str]) -> date | None:
-    """Day-precision event date from ``fechano``/``fechames``/``fechadia``."""
+    """Day-precision event date from ``fechano``/``fechames``/``fechadia``.
+
+    A missing month or day becomes the 1st; a day past the end of its month is
+    clamped to the last valid day.
+    """
 
     def _i(key: str) -> int:
         try:
@@ -104,7 +109,7 @@ def card_date(card: dict[str, str]) -> date | None:
     if year <= 0:
         return None
     month = min(max(_i("fechames") or 1, 1), 12)
-    day = min(max(_i("fechadia") or 1, 1), 28)
+    day = min(max(_i("fechadia") or 1, 1), monthrange(year, month)[1])
     return date(year, month, day)
 
 

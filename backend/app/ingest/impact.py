@@ -42,8 +42,9 @@ _INSERT_SQL = text(
         :district_pcode, :di_district_code, :ds_code, NULL,
         :deaths, :missing, :injured, :affected, :houses_destroyed, :houses_damaged,
         :source_id,
-        CASE WHEN :lon IS NULL THEN NULL
-             ELSE ST_SetSRID(ST_MakePoint(:lon, :lat), 4326) END,
+        ST_SetSRID(
+            ST_MakePoint(CAST(:lon AS double precision), CAST(:lat AS double precision)), 4326
+        ),
         now(), now()
     )
     ON CONFLICT (external_uid) DO UPDATE SET
@@ -109,7 +110,7 @@ def run_impact(*, force: bool = False) -> dict[str, object]:
             notes=(
                 "Every national hydromet card (flood/flash/urban/heavy rain/"
                 f"landslide/cyclone/storm). Crosswalk {CROSSWALK_VERSION}. Raw facts "
-                "only — no time-aggregated features (leak-safe for Phase 12)."
+                "only, no time-aggregated features."
             ),
         )
         source_id = source.id

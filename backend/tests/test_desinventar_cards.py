@@ -69,7 +69,8 @@ def test_card_date_day_precision() -> None:
 
 def test_card_date_clamps_and_rejects() -> None:
     assert card_date({"fechano": "0"}) is None
-    assert card_date({"fechano": "2010", "fechames": "13", "fechadia": "40"}) == date(2010, 12, 28)
+    assert card_date({"fechano": "2010", "fechames": "13", "fechadia": "40"}) == date(2010, 12, 31)
+    assert card_date({"fechano": "2017", "fechames": "2", "fechadia": "31"}) == date(2017, 2, 28)
 
 
 def test_card_coordinate_within_sri_lanka() -> None:
