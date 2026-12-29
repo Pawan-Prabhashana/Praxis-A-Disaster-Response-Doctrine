@@ -68,7 +68,7 @@ which produced them:
 6. **Assumptions & data provenance** — assumptions, synthetic influences, seed /
    reproducibility.
 
-## 3. The numeric-consistency guard (anti-hallucination)
+## 3. The numeric-consistency guard
 
 After generation, `verify_brief` enforces the core invariant:
 
@@ -78,18 +78,35 @@ After generation, `verify_brief` enforces the core invariant:
   percentile/scale anchors (`0, 5, 25, 50, 75, 90, 95, 100`) for standard phrasing
   ("90% band", "5th percentile", "/100").
 - Extract every number from each generated section and check it against the pool,
-  tolerant of formatting (commas, `%`) and rounding (the larger of ±0.5 and ±1%,
-  so a one-decimal score written as an integer, or a population re-rounded, still
-  matches — but a materially different, fabricated figure does not).
+  tolerant of formatting (commas, `%`) and rounding (the larger of ±0.5 and ±0.5%,
+  so a one-decimal score written as an integer still matches — but a materially
+  different figure does not).
 - Any section containing an unmatched number **fails** and is **replaced by its
   deterministic template version** (which is correct by construction). Clean
   sections keep their AI prose. Outcomes are logged (`brief.generated` with the
   repaired keys) and persisted in the brief's `guard` report.
 
-Result: **no unverified figure is ever emitted.** If the model invents
-"999,999 people at risk", that section silently falls back to the true template
-text. Unit tests assert both directions (a correct number passes; a fabricated one
-is caught) — see `tests/test_brief_guard.py` and `tests/test_brief_generator.py`.
+### What this does and does NOT guarantee (honest scope)
+
+**Precise claim:** *the brief cannot introduce a number that is absent from
+Praxis's computed facts.* If the model invents "999,999 people at risk", that
+section falls back to the true template text.
+
+This is a **value-membership** check, not full anti-fabrication. Its known
+limitations (documented, and matched by the wording everywhere in the product):
+
+- It verifies a number appears *somewhere* in the facts, **not** that it is used in
+  the right context/unit — a real value reused in a wrong claim ("500 people died"
+  when 500 is a team capacity) would pass.
+- It checks **numbers only** — fabricated place names or false qualitative
+  statements are not caught.
+
+So we say "every figure is drawn from Praxis's computed values; the brief cannot
+introduce a number absent from the source" — **not** "the AI cannot fabricate."
+Full context-binding of numbers to fields is future work. Unit tests assert both a
+number absent from facts is caught and — explicitly — the wrong-context limitation
+(`tests/test_brief_guard.py`), plus the repair/fallback path
+(`tests/test_brief_generator.py`).
 
 ## 4. The no-LLM fallback (always available)
 

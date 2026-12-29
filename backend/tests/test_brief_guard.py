@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 from app.services.brief.content import BriefSection, SectionKey
-from app.services.brief.guard import build_number_pool, check_section, verify_brief
+from app.services.brief.guard import (
+    build_number_pool,
+    check_section,
+    offending_numbers,
+    verify_brief,
+)
 from tests.brief_fixtures import make_facts
 
 
@@ -28,6 +33,20 @@ def test_guard_rejects_a_fabricated_number() -> None:
     report = check_section(section, pool)
     assert not report.ok
     assert "999,999" in report.offending
+
+
+def test_guard_scope_is_value_membership_not_context() -> None:
+    """Honest scope (see docs/BRIEF.md): the guard catches a number ABSENT from
+    the facts, but does NOT catch a real value reused in the wrong context — the
+    product claim is worded to match this, not to claim full anti-fabrication."""
+    facts = make_facts()
+    pool = build_number_pool(facts)
+    # A number absent from the facts is caught.
+    assert offending_numbers("An extra 424242 people fled.", pool) == ["424242"]
+    # KNOWN LIMITATION: a real pool value (e.g. a team count) reused in a false
+    # claim passes, because the guard checks value membership, not context.
+    team_count = facts.strategy.response_teams
+    assert offending_numbers(f"{team_count} people died in the flood.", pool) == []
 
 
 def test_guard_tolerates_integer_rounding_of_a_score() -> None:

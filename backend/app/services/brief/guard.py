@@ -85,10 +85,17 @@ def number_matches(candidate: float, pool: set[float]) -> bool:
     """True when ``candidate`` equals a pool value within rounding tolerance.
 
     Tolerance is the larger of 0.5 (integer rounding of a one-decimal score) and
-    1% of the value (formatting/rounding of large populations). A materially
-    different number — a fabricated fact — falls outside this and is rejected.
+    0.5% of the value (formatting/rounding of large populations). A number
+    materially different from every source value is rejected.
+
+    SCOPE / KNOWN LIMITATION (documented honestly in docs/BRIEF.md): this is a
+    value-membership check — it verifies a number appears *somewhere* in the
+    computed facts, NOT that it is used in the right context/unit. A real value
+    reused in the wrong claim, and non-numeric assertions, are NOT caught. The
+    product claim is scoped accordingly: the brief cannot introduce a number that
+    is absent from Praxis's computed facts.
     """
-    return any(abs(candidate - allowed) <= max(0.5, abs(allowed) * 0.01) for allowed in pool)
+    return any(abs(candidate - allowed) <= max(0.5, abs(allowed) * 0.005) for allowed in pool)
 
 
 def offending_numbers(text: str, pool: set[float]) -> list[str]:
