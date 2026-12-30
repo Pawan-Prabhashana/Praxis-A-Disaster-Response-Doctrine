@@ -6,6 +6,8 @@ x-database-url: &database-url postgresql+asyncpg://${POSTGRES_USER:-praxis}:${PO
 services:
   db:
     image: postgis/postgis:16-3.4
+    # Published for Intel only; Docker Desktop emulates it on Apple Silicon.
+    platform: linux/amd64
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-praxis}
@@ -75,7 +77,8 @@ services:
     volumes:
       - loader-downloads:/app/data/raw
 
+# Named per project, so the database never inherits a volume that an earlier
+# setup created with another password.
 volumes:
   db-data:
-    name: praxis-prod-db-data
   loader-downloads:
