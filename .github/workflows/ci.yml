@@ -27,7 +27,7 @@ jobs:
           POSTGRES_DB: praxis
         ports: ["5433:5432"]
         options: >-
-          --health-cmd "pg_isready -U praxis"
+          --health-cmd "pg_isready -h 127.0.0.1 -U praxis"
           --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v4
