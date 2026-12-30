@@ -9,6 +9,10 @@
 </p>
 
 <p align="center">
+  <a href="https://praxis-a-disaster-response-doctrine.vercel.app"><b>Open the live demo</b></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/Pawan-Prabhashana/Praxis-A-Disaster-Response-Doctrine/actions/workflows/ci.yml"><img src="https://github.com/Pawan-Prabhashana/Praxis-A-Disaster-Response-Doctrine/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT licence" />
 </p>
