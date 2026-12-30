@@ -31,8 +31,7 @@
     "api": {
       "root": "backend/",
       "runtime": "container",
-      "entrypoint": "Dockerfile",
-      "command": ["vercel"]
+      "entrypoint": "Dockerfile"
     }
   },
   "rewrites": [
