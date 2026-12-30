@@ -72,6 +72,7 @@ The full evaluation, including how every threshold was chosen, is in the
 You need [Docker](https://www.docker.com/), [uv](https://docs.astral.sh/uv/),
 [Node.js](https://nodejs.org/) 20 or newer and [just](https://github.com/casey/just)
 (`brew install uv node just`).
+On macOS also run `brew install libomp`, which LightGBM needs.
 
 ```bash
 git clone https://github.com/Pawan-Prabhashana/Praxis-A-Disaster-Response-Doctrine.git praxis
