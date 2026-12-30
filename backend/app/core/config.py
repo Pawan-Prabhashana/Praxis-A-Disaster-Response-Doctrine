@@ -8,11 +8,34 @@ remains overridable in staging/production.
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from sqlalchemy.engine import make_url
+
+# Names that Neon's Vercel integration sets. The direct connection comes first.
+_PROVIDER_URL_VARS = ("DATABASE_URL_UNPOOLED", "DATABASE_URL")
+
+
+def _with_driver(url: str, driver: str) -> str:
+    """Point a Postgres URL at one driver, translating the TLS option it expects.
+
+    Hosted databases hand out libpq URLs (``postgresql://...?sslmode=require``);
+    asyncpg calls that option ``ssl`` and rejects libpq-only ones.
+    """
+    parsed = make_url(url)
+    query = dict(parsed.query)
+    tls = query.pop("sslmode", None) or query.pop("ssl", None)
+    if driver == "asyncpg":
+        query.pop("channel_binding", None)
+    if tls:
+        query["ssl" if driver == "asyncpg" else "sslmode"] = tls
+    return parsed.set(drivername=f"postgresql+{driver}", query=query).render_as_string(
+        hide_password=False
+    )
 
 
 class Settings(BaseSettings):
@@ -29,6 +52,8 @@ class Settings(BaseSettings):
     app_name: str = "Praxis"
     app_version: str = "1.0.0"
     environment: str = "development"
+    # Set by the entrypoint on Vercel, where instances start and stop with traffic.
+    serverless: bool = False
 
     # --- API surface --------------------------------------------------------
     api_v1_prefix: str = "/api/v1"
@@ -41,6 +66,7 @@ class Settings(BaseSettings):
     # --- Access --------------------------------------------------------------
     # When set, saving, changing or deleting anything needs this value in the
     # X-Praxis-Key header. Reading, previewing and searching stay open.
+    # A serverless deployment is always public, so without a key it is read-only.
     edit_key: str | None = None
 
     # --- LLM (optional brief narration) --------------------------------------
@@ -78,6 +104,22 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
 
+    @model_validator(mode="before")
+    @classmethod
+    def _use_provider_database(cls, values: dict) -> dict:
+        """On a serverless host, accept the database variables its provider sets."""
+        serverless = str(values.get("serverless", "")).lower() in {"1", "true", "yes", "on"}
+        if serverless and "database_url" not in values:
+            url = next((os.environ[n] for n in _PROVIDER_URL_VARS if os.environ.get(n)), None)
+            if url:
+                values["database_url"] = url
+        return values
+
+    @field_validator("database_url")
+    @classmethod
+    def _normalise_database_url(cls, value: str) -> str:
+        return _with_driver(value, "asyncpg")
+
     @property
     def is_production(self) -> bool:
         return self.environment.lower() in {"production", "prod"}
@@ -90,7 +132,7 @@ class Settings(BaseSettings):
         SYNC engine (psycopg) because GeoPandas ``to_postgis`` and bulk inserts
         are simplest against a blocking connection. Both point at the same DB.
         """
-        return self.database_url.replace("+asyncpg", "+psycopg")
+        return _with_driver(self.database_url, "psycopg")
 
 
 @lru_cache

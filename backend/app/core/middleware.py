@@ -71,12 +71,13 @@ class EditKeyMiddleware(BaseHTTPMiddleware):
     """Require a shared key for requests that change stored data.
 
     Meant for a public demo, where anyone can explore but only the owner should
-    save or delete. It is one shared secret, not user accounts.
+    save or delete. It is one shared secret, not user accounts. Without a key,
+    nothing can be changed.
     """
 
-    def __init__(self, app, *, key: str) -> None:
+    def __init__(self, app, *, key: str | None) -> None:
         super().__init__(app)
-        self._key = key.encode()
+        self._key = key.encode() if key else None
 
     async def dispatch(
         self,
@@ -86,7 +87,11 @@ class EditKeyMiddleware(BaseHTTPMiddleware):
         open_request = request.method in _SAFE_METHODS or (
             request.method == "POST" and request.url.path.endswith(_STATELESS_POSTS)
         )
+        if open_request:
+            return await call_next(request)
+        if self._key is None:
+            return JSONResponse({"detail": "This server is read-only."}, 403)
         given = request.headers.get(_EDIT_KEY_HEADER, "").encode()
-        if open_request or secrets.compare_digest(given, self._key):
+        if secrets.compare_digest(given, self._key):
             return await call_next(request)
         return JSONResponse({"detail": "This server needs an edit key to save changes."}, 401)

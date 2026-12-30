@@ -32,7 +32,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         version=settings.app_version,
         environment=settings.environment,
     )
-    await _warm_scoring_cache(log)
+    # Serverless instances start on demand, so a visitor would wait for this.
+    if not settings.serverless:
+        await _warm_scoring_cache(log)
     yield
     log.info("app.shutdown", app=settings.app_name)
 
@@ -71,7 +73,7 @@ def create_app() -> FastAPI:
         openapi_url="/api/openapi.json",
     )
 
-    if settings.edit_key:
+    if settings.edit_key or settings.serverless:
         app.add_middleware(EditKeyMiddleware, key=settings.edit_key)
 
     # CORS for the browser client (Vite dev server by default).
