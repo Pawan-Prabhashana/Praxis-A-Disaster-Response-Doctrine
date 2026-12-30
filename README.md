@@ -91,7 +91,7 @@ The API documentation is at http://localhost:8000/api/docs. No keys or accounts 
 outlook works as soon as the tables exist, because the model and its rainfall record ship with the
 repository.
 
-To run the production build behind nginx instead, see [Deployment](docs/DEPLOYMENT.md).
+To run the production build in Docker, or host it free on Vercel and Neon, see [Deployment](docs/DEPLOYMENT.md).
 
 ## The data
 
