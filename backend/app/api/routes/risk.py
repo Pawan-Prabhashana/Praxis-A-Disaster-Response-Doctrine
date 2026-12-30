@@ -9,6 +9,7 @@ from anyio import to_thread
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.caching import FORECAST, REFERENCE
 from app.api.geojson import feature_collection
 from app.db.session import get_session
 from app.ml.replay import OutsideRecordError
@@ -39,7 +40,12 @@ async def _live(session: AsyncSession) -> RiskOutlook:
         ) from exc
 
 
-@router.get("/outlook", response_model=RiskOutlook, summary="Seven-day district risk outlook")
+@router.get(
+    "/outlook",
+    response_model=RiskOutlook,
+    summary="Seven-day district risk outlook",
+    dependencies=[FORECAST],
+)
 async def outlook(session: SessionDep) -> RiskOutlook:
     """Flood and landslide impact probability per district, from the ECMWF ensemble.
 
@@ -48,18 +54,30 @@ async def outlook(session: SessionDep) -> RiskOutlook:
     return await _live(session)
 
 
-@router.get("/analogs", response_model=AnalogResponse, summary="Past storms like the coming one")
+@router.get(
+    "/analogs",
+    response_model=AnalogResponse,
+    summary="Past storms like the coming one",
+    dependencies=[FORECAST],
+)
 async def analogs(session: SessionDep) -> AnalogResponse:
     current = await _live(session)
     return await to_thread.run_sync(outlook_analogs, current)
 
 
-@router.get("/replay/bounds", response_model=ReplayBounds, summary="Dates that can be replayed")
+@router.get(
+    "/replay/bounds",
+    response_model=ReplayBounds,
+    summary="Dates that can be replayed",
+    dependencies=[REFERENCE],
+)
 async def replay_range() -> ReplayBounds:
     return bounds()
 
 
-@router.get("/replay", response_model=RiskOutlook, summary="Replay past days")
+@router.get(
+    "/replay", response_model=RiskOutlook, summary="Replay past days", dependencies=[REFERENCE]
+)
 async def replay(
     start: Annotated[date, Query(description="First day (inclusive).")],
     end: Annotated[date, Query(description="Last day (inclusive).")],
@@ -74,7 +92,12 @@ async def replay(
         raise HTTPException(422, str(exc)) from exc
 
 
-@router.get("/replay/analogs", response_model=AnalogResponse, summary="Past storms like a past day")
+@router.get(
+    "/replay/analogs",
+    response_model=AnalogResponse,
+    summary="Past storms like a past day",
+    dependencies=[REFERENCE],
+)
 async def past_analogs(day: Annotated[date, Query()]) -> AnalogResponse:
     try:
         return await to_thread.run_sync(replay_analogs, day)
@@ -82,12 +105,17 @@ async def past_analogs(day: Annotated[date, Query()]) -> AnalogResponse:
         raise HTTPException(422, "Day is outside the rainfall record") from exc
 
 
-@router.get("/model", response_model=ModelCard, summary="Model card and validation results")
+@router.get(
+    "/model",
+    response_model=ModelCard,
+    summary="Model card and validation results",
+    dependencies=[REFERENCE],
+)
 async def model() -> ModelCard:
     return model_card()
 
 
-@router.get("/districts", summary="District boundaries (GeoJSON)")
+@router.get("/districts", summary="District boundaries (GeoJSON)", dependencies=[REFERENCE])
 async def districts(session: SessionDep) -> dict[str, Any]:
     return await feature_collection(
         session,

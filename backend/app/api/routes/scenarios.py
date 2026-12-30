@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.caching import REFERENCE
 from app.api.geojson import feature_collection
 from app.db.session import get_session
 from app.schemas.conditions import CurrentConditions
@@ -82,7 +83,9 @@ async def list_scenarios(session: SessionDep) -> list[ScenarioListItem]:
     return [ScenarioListItem(**r._mapping) for r in rows]
 
 
-@router.get("/{slug}", response_model=ScenarioDetail, summary="Scenario detail")
+@router.get(
+    "/{slug}", response_model=ScenarioDetail, summary="Scenario detail", dependencies=[REFERENCE]
+)
 async def get_scenario(scenario: ScenarioDep, session: SessionDep) -> ScenarioDetail:
     detail = (
         await session.execute(
@@ -186,7 +189,7 @@ async def get_scenario(scenario: ScenarioDep, session: SessionDep) -> ScenarioDe
     )
 
 
-@router.get("/{slug}/admin-regions", summary="Admin regions (GeoJSON)")
+@router.get("/{slug}/admin-regions", summary="Admin regions (GeoJSON)", dependencies=[REFERENCE])
 async def admin_regions(
     scenario: ScenarioDep,
     session: SessionDep,
@@ -221,7 +224,7 @@ async def admin_regions(
     )
 
 
-@router.get("/{slug}/hazard-layers", summary="Hazard layers (GeoJSON)")
+@router.get("/{slug}/hazard-layers", summary="Hazard layers (GeoJSON)", dependencies=[REFERENCE])
 async def hazard_layers(
     scenario: ScenarioDep,
     session: SessionDep,
@@ -247,7 +250,7 @@ async def hazard_layers(
     )
 
 
-@router.get("/{slug}/shelters", summary="Candidate shelters (GeoJSON)")
+@router.get("/{slug}/shelters", summary="Candidate shelters (GeoJSON)", dependencies=[REFERENCE])
 async def shelters(scenario: ScenarioDep, session: SessionDep) -> dict[str, Any]:
     inner = """
         SELECT jsonb_build_object(
@@ -275,7 +278,7 @@ async def shelters(scenario: ScenarioDep, session: SessionDep) -> dict[str, Any]
     )
 
 
-@router.get("/{slug}/incidents", summary="Historical incidents (GeoJSON)")
+@router.get("/{slug}/incidents", summary="Historical incidents (GeoJSON)", dependencies=[REFERENCE])
 async def incidents(scenario: ScenarioDep, session: SessionDep) -> dict[str, Any]:
     inner = """
         SELECT jsonb_build_object(
@@ -294,7 +297,7 @@ async def incidents(scenario: ScenarioDep, session: SessionDep) -> dict[str, Any
     return await feature_collection(session, inner, {"sid": scenario.id})
 
 
-@router.get("/{slug}/roads", summary="Roads (GeoJSON)")
+@router.get("/{slug}/roads", summary="Roads (GeoJSON)", dependencies=[REFERENCE])
 async def roads(
     scenario: ScenarioDep,
     session: SessionDep,
@@ -304,14 +307,14 @@ async def roads(
         SELECT jsonb_build_object(
             'type', 'Feature',
             'geometry', ST_AsGeoJSON(ST_SimplifyPreserveTopology(r.geom, :tol), 5)::jsonb,
-            'properties', jsonb_build_object(
+            'properties', jsonb_strip_nulls(jsonb_build_object(
                 'id', r.id, 'name', r.name, 'road_class', r.road_class,
                 'closed', (rc.id IS NOT NULL),
                 'closure_reason', rc.reason,
                 'is_synthetic', ds.is_synthetic,
                 'closure_is_synthetic', rc.is_synthetic,
                 'source', ds.name
-            )
+            ))
         ) AS feature
         FROM road_segment r
         JOIN data_source ds ON ds.id = r.source_id
@@ -337,7 +340,7 @@ async def roads(
     )
 
 
-@router.get("/{slug}/rivers", summary="River points (GeoJSON)")
+@router.get("/{slug}/rivers", summary="River points (GeoJSON)", dependencies=[REFERENCE])
 async def rivers(scenario: ScenarioDep, session: SessionDep) -> dict[str, Any]:
     inner = """
         SELECT jsonb_build_object(
@@ -359,7 +362,12 @@ async def rivers(scenario: ScenarioDep, session: SessionDep) -> dict[str, Any]:
     return await feature_collection(session, inner, {"sid": scenario.id})
 
 
-@router.get("/{slug}/discharge", response_model=DischargeResponse, summary="River discharge")
+@router.get(
+    "/{slug}/discharge",
+    response_model=DischargeResponse,
+    summary="River discharge",
+    dependencies=[REFERENCE],
+)
 async def discharge(
     scenario: ScenarioDep,
     session: SessionDep,

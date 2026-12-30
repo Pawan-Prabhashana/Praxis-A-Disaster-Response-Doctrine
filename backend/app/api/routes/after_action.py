@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.caching import REFERENCE
 from app.core.config import Settings, get_settings
 from app.db.session import get_session
 from app.etl.seed_manifest import DESINVENTAR_COVERAGE_END_YEAR
@@ -66,6 +67,7 @@ async def _get_playbook(session: AsyncSession, scenario_id: int, playbook_id: in
     "/recorded-outcomes",
     response_model=RecordedOutcomesResponse,
     summary="Real recorded impact per district (actual historical baseline)",
+    dependencies=[REFERENCE],
 )
 async def get_recorded_outcomes(slug: str, session: SessionDep) -> RecordedOutcomesResponse:
     scenario_id = await _scenario_id(slug, session)
