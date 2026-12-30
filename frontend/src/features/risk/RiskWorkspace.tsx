@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
+import { MapBoundary } from "@/components/ui/map-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Analogs } from "@/features/risk/Analogs";
 import { DayStrip } from "@/features/risk/DayStrip";
@@ -21,7 +22,7 @@ import {
   rankDistricts,
 } from "@/features/risk/logic";
 import { useScenarios } from "@/hooks/useScenarios";
-import type { ReplayEvent } from "@/lib/api";
+import { ApiError, type ReplayEvent } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useUiStore } from "@/store/ui";
 
@@ -66,6 +67,8 @@ export function RiskWorkspace() {
   const waitingForEvent = !!eventKey && bounds.isLoading;
 
   const query = useOutlook(view);
+  // The API answers 503 when it is up but the weather provider is not.
+  const weatherDown = query.error instanceof ApiError && query.error.status === 503;
   const outlook = query.data;
 
   const [filter, setFilter] = useState<HazardFilter>("worst");
@@ -146,7 +149,11 @@ export function RiskWorkspace() {
         <div className="flex flex-col items-center gap-3 rounded-lg border border-border bg-surface px-6 py-16 text-center">
           <AlertTriangle className="h-7 w-7 text-signal-warn" />
           <p className="max-w-md text-sm text-foreground">
-            {view.mode === "live" ? t("risk.errorLive") : t("risk.errorReplay")}
+            {view.mode === "replay"
+              ? t("risk.errorReplay")
+              : weatherDown
+                ? t("risk.errorLive")
+                : t("risk.errorServer")}
           </p>
           <div className="flex gap-2">
             <Button variant="secondary" onClick={() => query.refetch()}>
@@ -169,13 +176,15 @@ export function RiskWorkspace() {
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_26rem]">
             <div className="flex min-w-0 flex-col gap-2">
               <div className="relative h-[26rem] overflow-hidden rounded-lg border border-border sm:h-[34rem]">
-                <RiskMap
-                  key={theme}
-                  theme={theme}
-                  ranked={ranked}
-                  selected={selected}
-                  onSelect={setPicked}
-                />
+                <MapBoundary>
+                  <RiskMap
+                    key={theme}
+                    theme={theme}
+                    ranked={ranked}
+                    selected={selected}
+                    onSelect={setPicked}
+                  />
+                </MapBoundary>
                 <div className="absolute left-2 top-2 z-10 flex rounded-md border border-border bg-surface/95 p-0.5">
                   {FILTERS.map((f) => (
                     <button

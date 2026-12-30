@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Badge } from "@/components/ui/badge";
+import { MapBoundary } from "@/components/ui/map-boundary";
 import { LearnMap } from "@/features/learn/LearnMap";
 import { RankScatter } from "@/features/learn/RankScatter";
 import type { AfterAction, AlignmentMeasure, DistrictComparison, LessonSeverity } from "@/lib/api";
@@ -61,13 +62,15 @@ export function AfterActionView({ aa, bbox }: AfterActionViewProps) {
       <div className="grid gap-3 lg:grid-cols-2">
         <div className="overflow-hidden rounded-lg border border-border" style={{ minHeight: 260 }}>
           <div className="h-64">
-            <LearnMap
-              slug={result.scenario_slug}
-              theme={theme}
-              bbox={bbox}
-              impactByPcode={impactByPcode}
-              priorityPcodes={priorityPcodes}
-            />
+            <MapBoundary>
+              <LearnMap
+                slug={result.scenario_slug}
+                theme={theme}
+                bbox={bbox}
+                impactByPcode={impactByPcode}
+                priorityPcodes={priorityPcodes}
+              />
+            </MapBoundary>
           </div>
           <p className="border-t border-border px-3 py-1.5 text-2xs text-muted-foreground">
             {t("learn.mapCaption")}

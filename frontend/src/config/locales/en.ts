@@ -82,6 +82,10 @@ const en = {
     close: "Close",
     retry: "Retry",
     editKeyPrompt: "This server needs an edit key to save changes. Enter the key:",
+    mapUnavailable:
+      "The map needs WebGL, which this browser has turned off. Everything else on the page still works.",
+    pageError: "This page did not load. It may have been updated while you had it open.",
+    reload: "Reload",
   },
   sense: {
     noScenario: "Select a scenario from the top bar to load the operational picture.",
@@ -433,6 +437,7 @@ const en = {
     planEvent: "Plan a response to this event",
     stale:
       "The weather provider is not responding, so this is the last outlook issued ({{date}}). Conditions may have changed.",
+    errorServer: "The server is not responding. Try again shortly.",
     errorLive:
       "The weather provider is not responding and no earlier outlook is stored. Try again shortly, or look at a past event.",
     errorReplay: "This period could not be loaded. Check that the API is running, then try again.",

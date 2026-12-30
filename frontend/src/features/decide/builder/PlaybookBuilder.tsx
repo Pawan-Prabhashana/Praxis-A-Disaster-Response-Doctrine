@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { MapBoundary } from "@/components/ui/map-boundary";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BuilderMap } from "@/features/decide/builder/BuilderMap";
@@ -242,14 +243,16 @@ export function PlaybookBuilder({ slug, bbox }: PlaybookBuilderProps) {
 
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="h-72 overflow-hidden lg:h-auto lg:min-h-[15rem] lg:flex-1 rounded-lg border border-border">
-          <BuilderMap
-            key={theme}
-            slug={slug}
-            theme={theme}
-            bbox={bbox}
-            priorityPcodes={levers.priority_region_pcodes}
-            activatedShelterIds={levers.activated_shelter_ids}
-          />
+          <MapBoundary>
+            <BuilderMap
+              key={theme}
+              slug={slug}
+              theme={theme}
+              bbox={bbox}
+              priorityPcodes={levers.priority_region_pcodes}
+              activatedShelterIds={levers.activated_shelter_ids}
+            />
+          </MapBoundary>
         </div>
 
         <div className="shrink-0 overflow-y-auto rounded-lg border border-border bg-surface p-4 lg:max-h-[26rem]">

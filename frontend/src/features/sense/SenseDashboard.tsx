@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { MapBoundary } from "@/components/ui/map-boundary";
 import {
   useAdminRegions,
   useHazardLayers,
@@ -138,16 +139,18 @@ export function SenseDashboard() {
         )}
 
         <div className="relative h-[60dvh] min-w-0 overflow-hidden rounded-lg border border-border lg:h-auto lg:flex-1">
-          <MapCanvas
-            key={theme}
-            theme={theme}
-            bbox={bbox}
-            visibility={visibility}
-            data={mapData}
-            selected={selected}
-            onSelect={select}
-            onClearSelection={clearSelection}
-          />
+          <MapBoundary>
+            <MapCanvas
+              key={theme}
+              theme={theme}
+              bbox={bbox}
+              visibility={visibility}
+              data={mapData}
+              selected={selected}
+              onSelect={select}
+              onClearSelection={clearSelection}
+            />
+          </MapBoundary>
 
           {/* Collapse/expand toggles (desktop). */}
           <button
