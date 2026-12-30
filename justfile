@@ -164,3 +164,10 @@ prod-data-load:
 # Create the showcase playbooks in the production database (idempotent).
 prod-demo-seed:
     {{prod_compose}} run --rm loader demo-seed
+
+# --- Hosted (Vercel + Neon) ---------------------------------------------------
+
+# Copy this computer's production database to a hosted Postgres such as Neon.
+# Asks for the connection string, so it never lands in a file or the shell history.
+cloud-copy:
+    bash scripts/cloud-copy.sh
